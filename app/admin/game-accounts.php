@@ -137,6 +137,22 @@ if(!$dbError){
         $error='Không truy vấn được danh sách tài khoản/nhân vật. Kiểm tra kết nối SQL.';
     }
 }
+// Optional game-side MOD security tables: independent from website moderation.
+$modWarning=null;$modWarningReady=false;$modBans=[];$modBansReady=false;
+if($account){
+    try {
+        $st=$db->prepare('SELECT warn_count,last_mod_ver,last_reason,updated_at FROM mod_auth_warnings WHERE username=? LIMIT 1');
+        $st->execute([$account['username']]);
+        $modWarning=$st->fetch(PDO::FETCH_ASSOC)?:null;
+        $modWarningReady=true;
+    } catch(Throwable $e){kp_log('game MOD warnings unavailable',$e);}
+    try {
+        $st=$db->prepare('SELECT warn_count,mod_ver,ban_reason,banned_at FROM mod_ban_logs WHERE account_id=? OR (account_id IS NULL AND username=?) ORDER BY banned_at DESC,id DESC LIMIT 50');
+        $st->execute([(int)$account['id'],$account['username']]);
+        $modBans=$st->fetchAll(PDO::FETCH_ASSOC);
+        $modBansReady=true;
+    } catch(Throwable $e){kp_log('game MOD ban logs unavailable',$e);}
+}
 $filterUrl=function(int $p)use($q,$state): string {
     return '/quan-tri/tai-khoan-game?'.http_build_query(['q'=>$q,'state'=>$state,'page'=>$p],'','&',PHP_QUERY_RFC3986);
 };
@@ -303,6 +319,31 @@ $banClass=function(int $ban): string {return $ban===0?'ok':($ban===1?'banned':'s
          </form>
        </details>
       <?php endif; ?>
+    </section>
+    <section class="gam-panel" aria-label="Cảnh báo MOD và lý do khóa">
+      <div class="gam-section-head"><div><span class="eyebrow">MOD / BẢO MẬT GAME</span><h2>Cảnh báo &amp; lý do khóa</h2></div>
+      <?php if($modWarningReady): ?><span class="gam-pill <?= (int)($modWarning['warn_count']??0)>=3?$banClass(1):$banClass(0) ?>"><?= (int)($modWarning['warn_count']??0) ?> / 3 cảnh báo</span><?php endif; ?></div>
+      <?php if(!$modWarningReady): ?><p class="gam-muted">Không tải được số lần cảnh báo. Kiểm tra bảng MOD trong database game.</p>
+      <?php else: ?>
+      <div class="gam-facts">
+        <div><span>Số lần cảnh báo</span><strong><?= (int)($modWarning['warn_count']??0) ?> / 3</strong></div>
+        <div><span>Phiên bản MOD gần nhất</span><strong><?= kp_e($modWarning['last_mod_ver']??'—') ?></strong></div>
+        <div><span>Cập nhật gần nhất</span><strong><?= kp_e($modWarning['updated_at']??'—') ?></strong></div>
+        <div><span>Lý do cảnh báo gần nhất</span><strong><?= kp_e($modWarning['last_reason']??'Chưa ghi nhận') ?></strong></div>
+      </div>
+      <?php endif; ?>
+      <div class="gam-section-head"><div><h2>Lịch sử lý do khóa tài khoản</h2></div></div>
+      <?php if(!$modBansReady): ?><p class="gam-muted">Không tải được nhật ký khóa từ game.</p>
+      <?php elseif(!$modBans): ?><p class="gam-muted">Chưa có bản ghi khóa từ game.</p>
+      <?php else: ?>
+      <div class="gam-facts"><div><span>Lý do khóa ghi nhận gần nhất</span><strong><?= kp_e($modBans[0]['ban_reason']) ?></strong></div><div><span>Thời gian</span><strong><?= kp_e($modBans[0]['banned_at']) ?></strong></div></div>
+      <div class="gam-audit-scroll"><table class="gam-audit"><thead><tr><th>Thời gian</th><th>Cảnh báo</th><th>MOD</th><th>Lý do khóa</th></tr></thead><tbody>
+      <?php foreach($modBans as $entry): ?><tr><td><?= kp_e($entry['banned_at']) ?></td><td><?= (int)$entry['warn_count'] ?></td><td><?= kp_e($entry['mod_ver']) ?></td><td><?= kp_e($entry['ban_reason']) ?></td></tr><?php endforeach; ?>
+      </tbody></table></div><p class="gam-hint">Tối đa 50 bản ghi gần nhất. Nhật ký là lịch sử, trạng thái khóa hiện tại xem ở hồ sơ tài khoản.</p>
+      <?php endif; ?>
+      <?php foreach($audit as $event): if($event['target_type']==='account' && (int)$event['new_ban']===1 && $event['result']==='applied'): ?>
+      <p class="gam-hint">Lý do khóa gần nhất từ web: <?= kp_e($event['reason']) ?> · <?= kp_e($event['created_at']) ?></p>
+      <?php break; endif; endforeach; ?>
     </section>
     <section class="gam-panel">
       <div class="gam-section-head"><div><span class="eyebrow">NHÂN VẬT THUỘC TÀI KHOẢN</span><h2><?= count($chars) ?> nhân vật</h2></div></div>
