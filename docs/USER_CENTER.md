@@ -5,7 +5,7 @@ Sau khi cập nhật mã nguồn trên Windows/XAMPP, **sao lưu database trư�
 
 ## Trang người chơi
 - `/giftcode-cua-toi`: lịch sử thực từ `giftcode_log`, lọc theo bảng `tob_web_info_char` với `userid` của phiên đang đăng nhập. Game hiện không lưu timestamp trong log.
-- `/thong-bao`: thông báo ghi trong `kp_user_notifications`, có thể đánh dấu đã đọc bằng CSRF-protected POST, chỉ ảnh hưởng thông báo của người dùng hiện tại.
+- `/thong-bao`: thông báo ghi trong `kp_user_notifications`, tự đánh dấu đã đọc khi trang thông báo thực sự hiển thị bằng CSRF-protected POST; giữ nút đánh dấu thủ công nếu JavaScript không hoạt động. Chỉ cập nhật thông báo của người chơi hiện tại đến ID mới nhất được tải; thông báo phát sinh sau đó không bị đánh dấu nhầm.
 - `/theo-doi-don-nap`: tổng hợp các đơn thẻ thuộc file history hiện có và đơn PayOS từ `kp_bank_orders` có `user_id` tương ứng. Trạng thái là ảnh chụp từ dữ liệu, không tự động xác nhận thanh toán. Không hiển thị PIN/serial/URL checkout.
 - `/lich-su-bao-mat`: đăng nhập website thành công và đổi mật khẩu kể từ khi có hệ thống log. Không ghi lại mật khẩu, OTP, session ID hay IP đầy đủ.
 - UI Toast góc phải: `window.kpToast('success'|'error', 'Tiêu đề', 'Lý do')`; chỉ sử dụng `textContent`, không render HTML tùy ý.
