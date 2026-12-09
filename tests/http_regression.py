@@ -148,6 +148,24 @@ other_token=csrf(other.request('/dang-nhap')[2])
 status,h,b=other.request('/dang-nhap',{
     'csrf':other_token,'username':'otherplayer','password':'FixturePass123'})
 check(status==302 and h.get('Location')=='/tai-khoan','second fixture user logs in')
+# First-time linking uses the real profile endpoint; only SMTP OTP delivery is simulated.
+other_home=clean_page(other,'/tai-khoan')
+check('/ho-so#email-link' in other_home,'unlinked account has a visible linking shortcut')
+other_profile=clean_page(other,'/ho-so')
+check('data-first-link="1"' in other_profile and 'link_current_password' in other_profile,'first-time link form requires account password')
+link_token=csrf(other_profile)
+link_data={'csrf':link_token,'action':'update','email':'linked-other@example.test','phone':'0900000000','email_code':'654321'}
+check(other.request('/api/user-profile',link_data)[0]==422,'linking requires current account password')
+link_data['link_current_password']='FixturePass123'
+check(other.request('/api/user-profile',link_data)[0]==422,'linking requires issued OTP')
+link_sid=next(cookie.value for cookie in other.cookies if cookie.name=='KPAHREG')
+subprocess.run([PHP,str(ROOT/'tests/fixture_session.php'),link_sid,'profile-link'],check=True)
+check(other.request('/api/user-profile',dict(link_data,email_code='000000'))[0]==422,'wrong linking OTP rejected')
+check(other.request('/api/user-profile',dict(link_data,email='different@example.test'))[0]==422,'linking OTP bound to recipient')
+status,h,b=other.request('/api/user-profile',link_data)
+check(status==200 and json.loads(b)['ok'],'first-time email linking persisted with valid password and OTP')
+check('data-first-link="0"' in clean_page(other,'/ho-so'),'linked account returns to normal email-change flow')
+
 check(other.request('/nhan-vat/chi-tiet?name=OtherHero')[0]==200,
       'second user may inspect owned character')
 status,h,b=other.request('/nhan-vat/chi-tiet?name=FixtureHero')
