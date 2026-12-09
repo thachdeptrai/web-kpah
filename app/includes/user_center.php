@@ -77,6 +77,17 @@ function kp_center_notifications($pdo,$userId,$max=60) {
         FROM kp_user_notifications WHERE user_id=? ORDER BY id DESC LIMIT '.max(1,min(100,(int)$max))));
     $st->execute([(int)$userId]); return $st->fetchAll(PDO::FETCH_ASSOC);
 }
+/** Read the inbox for the authenticated player only; never acknowledge newer arrivals. */
+function kp_center_mark_read_through($pdo,int $userId,int $throughId): void {
+    if ($userId<1 || $throughId<1) throw new InvalidArgumentException('Invalid notification scope.');
+    $st=$pdo->prepare(kp_center_sql('UPDATE kp_user_notifications SET is_read=1 WHERE user_id=? AND is_read=0 AND id<=?'));
+    if (!$st->execute([$userId,$throughId])) throw new RuntimeException('Could not persist notification read state.');
+}
+function kp_center_unread_count($pdo,int $userId): int {
+    $st=$pdo->prepare(kp_center_sql('SELECT COUNT(*) FROM kp_user_notifications WHERE user_id=? AND is_read=0'));
+    if (!$st->execute([$userId])) throw new RuntimeException('Could not count notifications.');
+    return (int)$st->fetchColumn();
+}
 function kp_center_security($pdo,$userId,$max=50) {
     $st=$pdo->prepare(kp_center_sql('SELECT event_type,device_label,ip_hint,created_at
         FROM kp_user_security_events WHERE user_id=? ORDER BY id DESC LIMIT '.max(1,min(100,(int)$max))));
