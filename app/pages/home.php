@@ -137,7 +137,7 @@ kp_player_head('Tổng quan tài khoản','home',$user);
         <dl class="pd-account-list">
             <div><dt>ID tài khoản</dt><dd>#<?=(int)$user['id']?></dd></div>
             <div><dt>Ngày tham gia</dt><dd><?= $registeredAt!==''?kp_e($registeredAt):'Chưa cập nhật' ?></dd></div>
-            <div><dt>Email</dt><dd class="<?= $hasEmail?'pd-verified':'pd-unverified' ?>"><?= $hasEmail?'Đã liên kết':'Chưa liên kết' ?></dd></div>
+            <div><dt>Email</dt><dd class="<?= $hasEmail?'pd-verified':'pd-unverified' ?>"><?php if($hasEmail): ?>Đã liên kết<?php else: ?>Chưa liên kết <a class="email-link-action" href="/ho-so#email-link">Liên kết ngay ↗</a><?php endif; ?></dd></div>
             <div><dt>Số điện thoại</dt><dd class="<?= $hasPhone?'pd-verified':'pd-unverified' ?>"><?= $hasPhone?'Đã liên kết':'Chưa liên kết' ?></dd></div>
         </dl>
         <div class="pd-account-actions">
