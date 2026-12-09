@@ -18,5 +18,6 @@
     }
     document.addEventListener('visibilitychange', acknowledge);
     document.addEventListener('prerenderingchange', acknowledge);
+    // Deferred execution also covers opening the inbox from a direct link.
     acknowledge();
 })();
