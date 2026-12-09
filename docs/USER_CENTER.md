@@ -7,11 +7,16 @@ Sau khi cập nhật mã nguồn trên Windows/XAMPP, **sao lưu database trư�
 - `/giftcode-cua-toi`: lịch sử thực từ `giftcode_log`, lọc theo bảng `tob_web_info_char` với `userid` của phiên đang đăng nhập. Game hiện không lưu timestamp trong log.
 - `/thong-bao`: thông báo ghi trong `kp_user_notifications`, giữ thông báo chưa đọc nổi bật khi người chơi đang xem hộp thư; tự đánh dấu khi rời trang bằng CSRF-protected POST (liên kết cùng tab chờ lưu, đóng/tải lại trang gửi best-effort); giữ nút đánh dấu thủ công nếu JavaScript không hoạt động. Chỉ cập nhật thông báo của người chơi hiện tại đến ID mới nhất được tải; thông báo phát sinh sau đó không bị đánh dấu nhầm.
 - `/theo-doi-don-nap`: tổng hợp các đơn thẻ thuộc file history hiện có và đơn PayOS từ `kp_bank_orders` có `user_id` tương ứng. Trạng thái là ảnh chụp từ dữ liệu, không tự động xác nhận thanh toán. Không hiển thị PIN/serial/URL checkout.
-- `/lich-su-bao-mat`: đăng nhập website thành công và đổi mật khẩu kể từ khi có hệ thống log. Không ghi lại mật khẩu, OTP, session ID hay IP đầy đủ.
+- `/lich-su-bao-mat`: đăng nhập website thành công và đổi mật khẩu trong 7 ngày gần nhất (tối đa 50 sự kiện hiển thị). Không ghi lại mật khẩu, OTP, session ID hay IP đầy đủ.
 - UI Toast góc phải: `window.kpToast('success'|'error', 'Tiêu đề', 'Lý do')`; chỉ sử dụng `textContent`, không render HTML tùy ý.
 
 ## Phạm vi thông báo
 Phiên bản này tạo thông báo bảo mật khi **đổi mật khẩu thành công**. Không suy diễn hoặc tự tạo thông báo các đơn nạp từ lịch sử cũ. Các pipeline thanh toán tương lai có thể gọi `kp_center_notify` tại chính bước xác minh trạng thái server-side, không gọi khi chỉ có URL callback hoặc khi đơn còn chờ.
+
+## Dọn lịch sử bảo mật
+- Giữ cửa sổ 7 ngày liên tục theo thời gian MySQL: chỉ xóa bản ghi có `created_at < DATE_SUB(NOW(), INTERVAL 7 DAY)` trong `kp_user_security_events`.
+- Dọn theo lô tối đa 5.000 bản ghi, tối đa một lượt mỗi 5 phút theo cơ chế khóa file dùng chung. Tự chạy khi ghi sự kiện, mở lịch sử hoặc khi tác vụ CLI `tools/payos_cleanup.php` đã được lên lịch trên VPS chạy. Nếu không có lưu lượng và chưa bật tác vụ CLI, dữ liệu vật lý được dọn ở lần hoạt động sau; giao diện luôn lọc 7 ngày.
+- Không cần migration, không đụng thông báo, nhật ký Admin, nạp tiền hay tài khoản game.
 
 ## Giới hạn
 - Các đăng nhập game/Java và sự kiện trước lúc chạy migration sẽ không xuất hiện trong lịch sử website.
