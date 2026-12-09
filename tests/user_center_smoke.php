@@ -15,6 +15,7 @@ class CenterPdo {
  public $sql='';public $stmt;
  public function __construct(){$this->stmt=new CenterStatement();}
  public function prepare($sql){$this->sql=$sql;return $this->stmt;}
+ public function exec($sql){$this->sql=$sql;return 2;}
 }
 $db=new CenterPdo();
 check(kp_center_sql('SELECT id FROM kp_user_notifications WHERE user_id=?')==='SELECT id FROM `'.kp_points_schema_name().'`.`kp_user_notifications` WHERE user_id=?' && kp_points_schema_name()!=='','notifications never query game schema');
@@ -35,6 +36,9 @@ check($db->stmt->params===[48],'unread count scoped to player');
 kp_center_security($db,48);
 check(strpos($db->sql,'WHERE user_id=?')!==false,'security event owner');
 check($db->stmt->params===[48],'security user parameter');
+check(strpos($db->sql,'created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)')!==false,'security history reads only latest seven days');
+check(kp_center_prune_security($db)===2,'cleanup reports deleted rows');
+check($db->sql==='DELETE FROM `'.kp_points_schema_name().'`.`kp_user_security_events` WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) LIMIT 5000','cleanup targets only expired security records in point schema');
 check(strpos(file_get_contents(KP_ROOT.'/app/pages/notifications.php'),'kp_csrf_check')!==false,'notification POST csrf');
 $noticeSource=file_get_contents(KP_ROOT.'/app/pages/notifications.php');
 check(strpos($noticeSource, '<div class="uc-alert">Không thể đánh dấu') !== false,'notification inline error survives Toast');
