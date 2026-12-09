@@ -37,6 +37,19 @@ kp_public_page_start('Trang chủ','home','NGHIỆN KPAH — cổng thông tin, 
 
 <div class="home-content">
     <div class="lp-container">
+        <section class="home-featured-news" aria-labelledby="home-featured-title">
+            <div class="home-featured-heading"><h2 id="home-featured-title">Tin tức <em>nổi bật</em></h2><a class="home-text-link" href="/tin-tuc">Tất cả tin tức <span aria-hidden="true">↗</span></a></div>
+            <a class="home-featured-event" href="/tin-tuc#108-luong-son-bac">
+                <span class="home-featured-emblem" aria-hidden="true"><strong>108</strong><small>LƯƠNG SƠN</small></span>
+                <div class="home-featured-copy">
+                    <span class="home-featured-label"><i aria-hidden="true"></i> SỰ KIỆN HẰNG TUẦN</span>
+                    <h3>Truy bắt 108 Lương Sơn Bạc</h3>
+                    <p>19:00 Chủ nhật – 00:00 thứ Hai · Săn 108 boss, nhận Lượng, Lượng khóa, Xu và cơ hội nhận Ấn Hắc Thị.</p>
+                </div>
+                <span class="home-featured-cta">Xem hướng dẫn <span aria-hidden="true">↗</span></span>
+            </a>
+        </section>
+
         <section class="home-stats" aria-label="Thống kê cộng đồng">
             <div class="home-stat"><span class="home-stat-dot" aria-hidden="true"></span><div><strong><?= $onlineCount === null ? '—' : number_format($onlineCount,0,',','.') ?></strong><span>Hoạt động gần đây</span></div></div>
             <div class="home-stat"><span class="home-stat-symbol" aria-hidden="true">✦</span><div><strong><?= $accountCount === null ? '—' : number_format($accountCount,0,',','.') ?></strong><span>Tài khoản</span></div></div>
