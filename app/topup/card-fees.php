@@ -15,8 +15,10 @@ try {
     list($allowed,$retry)=kp_rate_limit('topup_quote', (string)$userId.'|'.kp_client_ip(), 30, 60, true);
     if (!$allowed) {http_response_code(429);echo json_encode(['ok'=>false,'message'=>'Yêu cầu quá nhiều.']);exit;}
     $quote=kp_topup_provider_fee($telco,$amount);
-    echo json_encode(['ok'=>true,'net'=>$quote['net'],'fee'=>$quote['fee']],JSON_UNESCAPED_UNICODE);
+    echo json_encode(['ok'=>true,'net'=>$quote['net'],'fee'=>$quote['fee'],'source'=>'Thesieure.com','updated_at'=>$quote['updated_at'],'stale'=>$quote['stale']],JSON_UNESCAPED_UNICODE);
+} catch(OutOfBoundsException $e) {
+    http_response_code(422);echo json_encode(['ok'=>false,'message'=>'Thẻ Siêu Rẻ chưa có báo giá xác định cho nhà mạng và mệnh giá này.'],JSON_UNESCAPED_UNICODE);
 } catch(Throwable $e) {
     kp_log('topup fee quote failed',$e);
-    http_response_code(503);echo json_encode(['ok'=>false,'message'=>'Chưa lấy được bảng chiết khấu.'],JSON_UNESCAPED_UNICODE);
+    http_response_code(503);echo json_encode(['ok'=>false,'message'=>'Tạm thời không đọc được bảng phí Thẻ Siêu Rẻ. Vui lòng thử lại.'],JSON_UNESCAPED_UNICODE);
 }
