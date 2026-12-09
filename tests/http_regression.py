@@ -165,6 +165,15 @@ check(other.request('/api/user-profile',dict(link_data,email='different@example.
 status,h,b=other.request('/api/user-profile',link_data)
 check(status==200 and json.loads(b)['ok'],'first-time email linking persisted with valid password and OTP')
 check('data-first-link="0"' in clean_page(other,'/ho-so'),'linked account returns to normal email-change flow')
+# Authenticate using the newly linked email, including mixed case and long address.
+mail_login=Client()
+mail_token=csrf(mail_login.request('/dang-nhap')[2])
+status,h,b=mail_login.request('/dang-nhap',{'csrf':mail_token,'username':'LINKED-OTHER@EXAMPLE.TEST','password':'IncorrectPass'})
+check(status==200 and 'Thông tin đăng nhập hoặc mật khẩu không đúng' in b,'email login rejects wrong password')
+status,h,b=mail_login.request('/dang-nhap',{'csrf':mail_token,'username':'LINKED-OTHER@EXAMPLE.TEST','password':'FixturePass123'})
+check(status==302 and h.get('Location')=='/tai-khoan','linked email login works case-insensitively')
+check('OtherHero' in clean_page(mail_login,'/nhan-vat'),'email login maps to correct original game account')
+
 
 check(other.request('/nhan-vat/chi-tiet?name=OtherHero')[0]==200,
       'second user may inspect owned character')
