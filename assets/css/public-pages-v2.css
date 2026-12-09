@@ -319,3 +319,39 @@
 
 /* Only the introduction card's former crown uses the Zalo app mark. */
 .kp-inner-page .lp-mini-feature .lp-about-zalo-icon{display:block;width:30px;height:30px;max-width:100%;object-fit:contain}
+
+/* Weekly Luong Son Bac news article, scoped to the public news page. */
+.kp-inner-page .ls108-section{scroll-margin-top:110px}
+.kp-inner-page .ls108-article{border:1px solid #e4e5ef;border-radius:24px;background:#fff;overflow:hidden;box-shadow:0 14px 44px #3b305b0a}
+.kp-inner-page .ls108-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,240px);gap:32px;align-items:center;padding:clamp(24px,5vw,56px);background:radial-gradient(ellipse at 88% 25%,#f1d8a5 0,transparent 48%),linear-gradient(125deg,#f6f1ff,#fff5e4);border-bottom:1px solid #e9e2d8}
+.kp-inner-page .ls108-intro h2{font-family:"Baloo 2","Be Vietnam Pro",sans-serif;font-size:clamp(27px,4vw,46px);line-height:1.15;color:#352447;margin:0 0 16px;overflow-wrap:anywhere}
+.kp-inner-page .ls108-intro p{max-width:660px;color:#55485f;font-size:15px;line-height:1.8;margin:0 0 16px}
+.kp-inner-page .ls108-emblem{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;min-height:160px;border:1px solid #cda65d;border-radius:20px;background:linear-gradient(145deg,#48305d,#291d38);color:#f9dfa2;box-shadow:0 12px 30px #39284d22}
+.kp-inner-page .ls108-emblem strong{font-family:"Cinzel",serif;font-size:clamp(54px,8vw,88px);line-height:1}
+.kp-inner-page .ls108-emblem span{font-size:11px;font-weight:800;letter-spacing:.13em;text-align:center}
+.kp-inner-page .ls108-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#eae6ef;border-bottom:1px solid #eae6ef}
+.kp-inner-page .ls108-stats>div{display:flex;flex-direction:column;gap:5px;padding:20px 24px;background:#fbfaff;min-width:0}
+.kp-inner-page .ls108-stats strong{color:#51377c;font-size:clamp(16px,2.3vw,23px);overflow-wrap:anywhere}
+.kp-inner-page .ls108-stats span{color:#655d70;font-size:12px}
+.kp-inner-page .ls108-body{max-width:960px;margin:auto;padding:clamp(20px,4vw,44px);color:#454050;font-size:14px;line-height:1.85}
+.kp-inner-page .ls108-body h3{font-size:clamp(19px,2.4vw,25px);line-height:1.35;color:#39294f;margin:32px 0 12px;scroll-margin-top:110px}
+.kp-inner-page .ls108-body h3:first-child{margin-top:0}
+.kp-inner-page .ls108-body p{margin:0 0 14px}
+.kp-inner-page .ls108-steps{padding-left:24px;margin:0 0 18px}
+.kp-inner-page .ls108-steps li{padding-left:5px;margin:0 0 12px}
+.kp-inner-page .ls108-table-wrap{max-width:100%;overflow-x:auto;border:1px solid #e7e2ed;border-radius:14px;margin:16px 0}
+.kp-inner-page .ls108-table{width:100%;border-collapse:collapse;min-width:540px;font-variant-numeric:tabular-nums;font-size:13px}
+.kp-inner-page .ls108-table :is(th,td){padding:11px 14px;text-align:right;border-bottom:1px solid #ebe7ef;white-space:nowrap}
+.kp-inner-page .ls108-table th:first-child{text-align:left}
+.kp-inner-page .ls108-table thead{background:#f1edf8;color:#483461}
+.kp-inner-page .ls108-table tbody tr:nth-child(even){background:#fcfafc}
+.kp-inner-page .ls108-table tfoot{background:#f7f0df;color:#634721;font-weight:800}
+.kp-inner-page .ls108-table tfoot :is(th,td){border-bottom:0}
+.kp-inner-page .ls108-note{padding:14px 16px;border-left:3px solid #b68a41;background:#fff9ec;color:#624f34;border-radius:0 9px 9px 0}
+@media(max-width:640px){
+ .kp-inner-page .ls108-hero{grid-template-columns:1fr;gap:20px}
+ .kp-inner-page .ls108-emblem{min-height:120px}
+ .kp-inner-page .ls108-stats{grid-template-columns:1fr}
+ .kp-inner-page .ls108-stats>div{padding:13px 20px}
+ .kp-inner-page .ls108-article{border-radius:17px}
+}
