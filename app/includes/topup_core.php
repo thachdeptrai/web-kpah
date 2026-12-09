@@ -184,66 +184,107 @@ function kp_topup_openbox($encoded,$secret) {
     if (!is_string($raw)) throw new RuntimeException('Không giải mã được dữ liệu đối soát.');
     return $raw;
 }
-function kp_topup_provider_fee($telco,$faceValue) {
-    $cache=kp_topup_root().'/tsr-fees.json';
-    $rows=null;
-    if (is_file($cache) && time()-filemtime($cache)<300) {
-        $rows=json_decode((string)@file_get_contents($cache),true);
+// Public estimates only; settlement uses the verified charging response.
+function kp_tsr_label_names($node, $xp) {
+    $parts=[];
+    foreach ($xp->query('descendant-or-self::*[not(ancestor-or-self::select or ancestor-or-self::script or ancestor-or-self::style or ancestor-or-self::form)]',$node) as $el) {
+        foreach ($el->attributes as $attr) {
+            if (preg_match('/^(?:id|class|title|alt|src|srcset|href|aria-label|style|data-.+)$/i',$attr->name)) $parts[]=$attr->value;
+        }
+        if (in_array(strtolower($el->nodeName),['caption','h1','h2','h3','h4','h5','h6','label','strong','b','span','a','td','th'],true)) {
+            $s=trim($el->textContent);
+            if (strlen($s)<=100) $parts[]=$s;
+        }
     }
-    if (!is_array($rows)) {
-        $h=curl_init('https://thesieure.com/');
-        curl_setopt_array($h,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>10,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_FOLLOWLOCATION=>false]);
-        $body=curl_exec($h);$http=(int)curl_getinfo($h,CURLINFO_HTTP_CODE);curl_close($h);
-        if (!is_string($body)||$http!==200||strlen($body)>3000000) throw new RuntimeException('Không lấy được bảng phí Thẻ Siêu Rẻ.');
-        $dom=new DOMDocument();
-        if (!@$dom->loadHTML('<?xml encoding="UTF-8">'.$body,LIBXML_NONET)) throw new RuntimeException('HTML bảng phí không hợp lệ.');
-        $xp=new DOMXPath($dom);
-        $rows=[];$ambiguous=[];
-        foreach ($xp->query('//table') as $table) {
-            $header=null;$member=null;
-            foreach ($xp->query('.//tr',$table) as $tr) {
-                $cells=[];
-                foreach ($xp->query('./th|./td',$tr) as $cell) $cells[]=trim(preg_replace('/\\s+/u',' ',$cell->textContent));
-                if (($cells[0]??'')==='Nhóm') $header=$cells;
-                if (($cells[0]??'')==='Thành viên') $member=$cells;
-            }
-            if (!$header||!$member||count($header)!==count($member)) continue;
-            // Identify the carrier from explicit table metadata or nearby heading, never table order.
-            $label=$table->getAttribute('id').' '.$table->getAttribute('data-telco').' '.$table->getAttribute('aria-label');
-            foreach ($xp->query('./caption|.//img',$table) as $node) $label.=' '.$node->textContent.' '.$node->getAttribute('alt').' '.$node->getAttribute('src');
-            $prev=$table->previousSibling;
+    $label=implode(' ',$parts);
+    $label=preg_replace('/vina[\s_-]+phone/i','vinaphone',$label);
+    $label=preg_replace('/mobi[\s_-]+fone/i','mobifone',$label);
+    $label=preg_replace('/viet[\s_-]+tel/i','viettel',$label);
+    preg_match_all('/(?<![a-z])(viettel|vinaphone|mobifone|vietnamobile|garena|zing|vcoin|gate|funcard|gosu|sohacoin|appota|gomobi)(?![a-z])/i',$label,$matches);
+    return array_values(array_unique(array_map('strtoupper',$matches[1])));
+}
+function kp_tsr_parse_fees($body) {
+    if (!class_exists('DOMDocument')) throw new RuntimeException('PHP DOM extension missing.');
+    $dom=new DOMDocument();
+    if (!@$dom->loadHTML('<?xml encoding="UTF-8">'.$body,LIBXML_NONET)) throw new RuntimeException('Invalid TSR fee HTML.');
+    $xp=new DOMXPath($dom);
+    $rows=[];$ambiguous=[];
+    foreach ($xp->query('//table') as $table) {
+        $header=null;$member=null;
+        foreach ($xp->query('.//tr',$table) as $tr) {
+            $cells=[];
+            foreach ($xp->query('./th|./td',$tr) as $cell) $cells[]=trim(preg_replace('/[\s\x{00a0}\x{202f}]+/u',' ',$cell->textContent));
+            if (strcasecmp($cells[0]??'','Nhóm')===0) $header=$cells;
+            if (strcasecmp($cells[0]??'','Thành viên')===0) $member=$cells;
+        }
+        if (!$header||!$member||count($header)!==count($member)) continue;
+        // Look in the table, then in the smallest enclosing single-table card.
+        // Do not infer carrier from global ordering or fee percentages.
+        $names=kp_tsr_label_names($table,$xp);
+        $node=$table;
+        for ($depth=0;!$names && $depth<6;$depth++) {
+            $parent=$node->parentNode;
+            if (!$parent instanceof DOMElement || in_array(strtolower($parent->nodeName),['body','html','form'],true) || $xp->query('.//table',$parent)->length!==1) break;
+            $names=kp_tsr_label_names($parent,$xp);
+            $node=$parent;
+        }
+        // Also handle a dedicated heading/logo immediately before a standalone table wrapper.
+        if (!$names) {
+            $prev=$node->previousSibling;
             while ($prev && $prev->nodeType!==XML_ELEMENT_NODE) $prev=$prev->previousSibling;
-            if ($prev && strtolower($prev->nodeName)!=='table') {
-                $label.=' '.$prev->textContent;
-                foreach ($xp->query('.//img',$prev) as $img) $label.=' '.$img->getAttribute('alt').' '.$img->getAttribute('src');
+            if ($prev instanceof DOMElement && $xp->query('.//table|.//form|.//select',$prev)->length===0 && strlen(trim($prev->textContent))<=120) {
+                $names=kp_tsr_label_names($prev,$xp);
             }
-            preg_match_all('/(?<![a-z])(viettel|vinaphone|mobifone|garena|zing|vcoin)(?![a-z])/i',$label,$matches);
-            $names=array_unique(array_map('strtoupper',$matches[1]));
-            if (count($names)!==1) continue;
-            $name=reset($names);
-            if (isset($rows[$name])) {$ambiguous[$name]=true;continue;}
-            $fees=[];
-            for ($i=1;$i<count($header);$i++) {
-                if (!preg_match('/^([0-9][0-9,.]*)\\s*(?:đ|₫|VND)$/ui',$header[$i],$m)) continue;
-                $value=(int)str_replace([',','.'],'',$m[1]);
-                if (!preg_match('/^([0-9]+(?:[.,][0-9]+)?)\\s*%$/u',$member[$i],$f)) continue;
-                $fee=(float)str_replace(',','.',$f[1]);
-                if ($value>0 && $fee>=0 && $fee<100) $fees[$value]=$fee;
-            }
-            if ($fees) $rows[$name]=$fees;
         }
-        foreach ($ambiguous as $name=>$unused) unset($rows[$name]);
-        if (!$rows) throw new RuntimeException('Không xác định được nhà mạng trong bảng phí Thẻ Siêu Rẻ.');
-        $tmp=@tempnam(dirname($cache),'tsr-');
-        if ($tmp!==false) {
-            if (@file_put_contents($tmp,json_encode($rows),LOCK_EX)!==false) @rename($tmp,$cache);
-            if (is_file($tmp)) @unlink($tmp);
+        if (count($names)!==1) continue;
+        $name=$names[0];
+        if (!in_array($name,['VINAPHONE','GARENA','ZING','VCOIN','VIETTEL','MOBIFONE'],true)) continue;
+        $fees=[];
+        for ($i=1;$i<count($header);$i++) {
+            if (!preg_match('/^([0-9][0-9,. ]*)\s*(?:đ|₫|VND|VNĐ)?$/ui',$header[$i],$m)) continue;
+            $value=(int)str_replace([',','.',' '],'',$m[1]);
+            if (!preg_match('/^([0-9]+(?:[.,][0-9]+)?)\s*%$/u',$member[$i],$f)) continue;
+            $fee=(float)str_replace(',','.',$f[1]);
+            if ($value>=5000 && $value<=10000000 && $fee>=0 && $fee<100) $fees[$value]=$fee;
+        }
+        if (!$fees) continue;
+        if (isset($rows[$name]) && $rows[$name]!==$fees) {$ambiguous[$name]=true;continue;}
+        $rows[$name]=$fees;
+    }
+    foreach ($ambiguous as $name=>$unused) unset($rows[$name]);
+    if (!$rows) throw new RuntimeException('No unambiguous carrier labels in TSR fee HTML.');
+    return $rows;
+}
+function kp_topup_provider_fee($telco,$faceValue) {
+    // New cache format invalidates the old parser's partial results.
+    $cache=kp_topup_root().'/tsr-fees-v2.json';
+    $saved=is_file($cache)?json_decode((string)@file_get_contents($cache),true):null;
+    $now=time();
+    $valid=is_array($saved)&&is_array($saved['rows']??null)&&is_int($saved['updated_at']??null)&&$saved['updated_at']<=$now;
+    $data=$valid?$saved:null;
+    if (!$valid || $now-$saved['updated_at']>=300) {
+        try {
+            if (!function_exists('curl_init')) throw new RuntimeException('PHP cURL extension missing.');
+            $h=curl_init('https://thesieure.com/doithecao');
+            curl_setopt_array($h,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>10,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_ENCODING=>'',CURLOPT_USERAGENT=>'KPAH-FeeQuote/1.0',CURLOPT_HTTPHEADER=>['Accept: text/html','Accept-Language: vi-VN,vi;q=0.9']]);
+            $body=curl_exec($h);$http=(int)curl_getinfo($h,CURLINFO_HTTP_CODE);curl_close($h);
+            if (!is_string($body)||$http!==200||strlen($body)>3000000) throw new RuntimeException('TSR fee page HTTP '.$http);
+            $data=['rows'=>kp_tsr_parse_fees($body),'updated_at'=>$now];
+            $tmp=@tempnam(dirname($cache),'tsr-');
+            if ($tmp!==false) {
+                if (@file_put_contents($tmp,json_encode($data),LOCK_EX)!==false) @rename($tmp,$cache);
+                if (is_file($tmp)) @unlink($tmp);
+            }
+        } catch (Throwable $e) {
+            if (!$valid || $now-$saved['updated_at']>1800) throw $e;
+            kp_log('TSR fee refresh failed; using dated estimate',$e);
+            $data=$saved;
         }
     }
-    $fee=$rows[$telco][$faceValue]??null;
-    if (!is_numeric($fee)||(float)$fee<0||(float)$fee>=100) throw new RuntimeException('Chưa có báo giá Thẻ Siêu Rẻ cho nhà mạng và mệnh giá này.');
+    $fee=$data['rows'][$telco][$faceValue]??null;
+    if (!is_numeric($fee)||(float)$fee<0||(float)$fee>=100) throw new OutOfBoundsException('No TSR quote for selected carrier and face value.');
     $basisPoints=(int)round((float)$fee*100);
-    return ['fee'=>$fee,'net'=>intdiv($faceValue*(10000-$basisPoints),10000)];
+    return ['fee'=>$fee,'net'=>intdiv($faceValue*(10000-$basisPoints),10000),'updated_at'=>$data['updated_at'],'stale'=>$now-$data['updated_at']>=300];
 }
 function kp_topup_user() {
     $id = (int)($_SESSION['kp_user_id'] ?? 0);
