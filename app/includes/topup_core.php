@@ -18,17 +18,16 @@ function kp_topup_cfg() {
     $id=kp_topup_env('KPAH_CARD_PARTNER_ID',(string)($local['partner_id']??''));
     $key=kp_topup_env('KPAH_CARD_PARTNER_KEY',(string)($local['partner_key']??''));
     $secret=kp_topup_env('KPAH_TOPUP_SIGNING_SECRET',(string)($local['signing_secret']??''));
-    // Explicit provider binding prevents old merchant credentials going to a different company.
-    $provider=kp_topup_env('KPAH_CARD_PROVIDER',(string)($local['card_provider']??''));
-    $signMode=kp_topup_env('KPAH_CARD_SIGN_MODE',(string)($local['card_sign_mode']??''));
+    // This installation now uses Thesieure Merchant credentials only.
+    $provider='thesieure';
     // Domain-separated stable key to avoid needing a THIRD credential.
     if ($secret==='' && $key!=='') $secret=hash_hmac('sha256','kpah-card-data-v1',$key);
     $verified=kp_topup_env('KPAH_TOPUP_GAME_QUEUE_VERIFIED',!empty($local['game_queue_verified'])?'1':'0')==='1';
     $server=(int)kp_topup_env('KPAH_TOPUP_SERVER_ID',(string)($local['server_id']??'-1'));
     return [
         'partner_id'=>$id,'partner_key'=>$key,'secret'=>$secret,
-        'api_url'=>'https://thesieure.com/chargingws/v2','provider'=>$provider,'sign_mode'=>$signMode,
-        'card_ready'=>$provider==='thesieure' && in_array($signMode,['code_serial','sorted_fields'],true) && $id!=='' && $key!=='' && $id!=='DAN_PARTNER_ID_VAO_DAY' && $key!=='DAN_PARTNER_KEY_VAO_DAY' && strlen($secret)>=32 && function_exists('curl_init') && function_exists('openssl_encrypt'),
+        'api_url'=>'https://thesieure.com/chargingws/v2','provider'=>$provider,
+        'card_ready'=>$id!=='' && $key!=='' && $id!=='DAN_PARTNER_ID_VAO_DAY' && $key!=='DAN_PARTNER_KEY_VAO_DAY' && strlen($secret)>=32 && function_exists('curl_init') && function_exists('openssl_encrypt'),
         'game_queue_verified'=>$verified,'server_id'=>$server
     ];
 }
@@ -261,33 +260,58 @@ function kp_tsr_parse_fees($body) {
     if (!$rows) throw new RuntimeException('No unambiguous carrier labels in TSR fee HTML.');
     return $rows;
 }
+// Merchant-specific fee response. Public HTML must never authorize a real submission.
+function kp_tsr_parse_merchant_fees($body) {
+    $raw=json_decode($body,true);
+    if (!is_array($raw)) throw new RuntimeException('TSR getfee invalid JSON.');
+    $list=$raw['data']??$raw['fees']??$raw;
+    if (!is_array($list)) throw new RuntimeException('TSR getfee invalid rows.');
+    $rows=[];$ambiguous=[];
+    foreach ($list as $row) {
+        if (!is_array($row)) continue;
+        $name=strtoupper(trim((string)($row['telco']??'')));
+        if (!isset(kp_tsr_carrier_labels()[$name])) continue;
+        $value=filter_var($row['value']??null,FILTER_VALIDATE_INT);
+        $fee=$row['fees']??null;
+        if ($value===false||$value<5000||$value>10000000||!is_numeric($fee)||!is_finite((float)$fee)||(float)$fee<0||(float)$fee>=100) continue;
+        $fee=(float)$fee;
+        if (isset($rows[$name][$value]) && $rows[$name][$value]!==$fee) $ambiguous[$name][$value]=true;
+        $rows[$name][$value]=$fee;
+    }
+    foreach ($ambiguous as $name=>$values) foreach ($values as $value=>$unused) unset($rows[$name][$value]);
+    $rows=array_filter($rows);
+    if (!$rows) throw new RuntimeException('TSR getfee returned no valid merchant fees.');
+    return $rows;
+}
 function kp_tsr_fee_catalog() {
-    // New cache format invalidates the old parser's partial results.
-    $cache=kp_topup_root().'/tsr-fees-v4.json';
+    $cfg=kp_topup_cfg();
+    if (!$cfg['card_ready']) throw new RuntimeException('TSR Merchant configuration missing.');
+    // Separate cache per Merchant and credential version, without writing credentials to disk.
+    $scope=hash_hmac('sha256','tsr-fees-v5|'.$cfg['partner_id'],$cfg['partner_key']);
+    $cache=kp_topup_root().'/tsr-fees-v5-'.$scope.'.json';
     $saved=is_file($cache)?json_decode((string)@file_get_contents($cache),true):null;
     $now=time();
-    $valid=is_array($saved)&&is_array($saved['rows']??null)&&is_int($saved['updated_at']??null)&&$saved['updated_at']<=$now;
-    $data=$valid?$saved:null;
-    if (!$valid || $now-$saved['updated_at']>=300) {
-        try {
-            if (!function_exists('curl_init')) throw new RuntimeException('PHP cURL extension missing.');
-            $h=curl_init('https://thesieure.com/doithecao');
-            curl_setopt_array($h,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>10,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_ENCODING=>'',CURLOPT_USERAGENT=>'KPAH-FeeQuote/1.0',CURLOPT_HTTPHEADER=>['Accept: text/html','Accept-Language: vi-VN,vi;q=0.9']]);
-            $body=curl_exec($h);$http=(int)curl_getinfo($h,CURLINFO_HTTP_CODE);curl_close($h);
-            if (!is_string($body)||$http!==200||strlen($body)>3000000) throw new RuntimeException('TSR fee page HTTP '.$http);
-            $data=['rows'=>kp_tsr_parse_fees($body),'updated_at'=>$now];
-            $tmp=@tempnam(dirname($cache),'tsr-');
-            if ($tmp!==false) {
-                if (@file_put_contents($tmp,json_encode($data),LOCK_EX)!==false) @rename($tmp,$cache);
-                if (is_file($tmp)) @unlink($tmp);
-            }
-        } catch (Throwable $e) {
-            if (!$valid || $now-$saved['updated_at']>1800) throw $e;
-            kp_log('TSR fee refresh failed; using dated estimate',$e);
-            $data=$saved;
+    $valid=is_array($saved)&&!empty($saved['rows'])&&is_array($saved['rows'])&&is_int($saved['updated_at']??null)&&$saved['updated_at']<=$now;
+    if ($valid && $now-$saved['updated_at']<300) return $saved;
+    try {
+        $url=$cfg['api_url'].'/getfee?'.http_build_query(['partner_id'=>$cfg['partner_id']],'','&',PHP_QUERY_RFC3986);
+        $h=curl_init($url);
+        if (!$h) throw new RuntimeException('TSR getfee unavailable.');
+        curl_setopt_array($h,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>10,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_ENCODING=>'',CURLOPT_HTTPHEADER=>['Accept: application/json']]);
+        $body=curl_exec($h);$http=(int)curl_getinfo($h,CURLINFO_HTTP_CODE);curl_close($h);
+        if (!is_string($body)||$http!==200||strlen($body)>1000000) throw new RuntimeException('TSR getfee HTTP '.$http);
+        $data=['rows'=>kp_tsr_parse_merchant_fees($body),'updated_at'=>$now];
+        $tmp=@tempnam(dirname($cache),'tsr-');
+        if ($tmp!==false) {
+            if (@file_put_contents($tmp,json_encode($data),LOCK_EX)!==false) @rename($tmp,$cache);
+            if (is_file($tmp)) @unlink($tmp);
         }
+        return $data;
+    } catch (Throwable $e) {
+        if (!$valid || $now-$saved['updated_at']>1800) throw $e;
+        kp_log('TSR merchant fee refresh failed; using dated estimate',$e);
+        return $saved;
     }
-    return $data;
 }
 function kp_topup_provider_fee($telco,$faceValue) {
     $data=kp_tsr_fee_catalog();
@@ -362,13 +386,10 @@ function kp_topup_provider_request(array $params) {
     return $data;
 }
 function kp_tsr_request_sign(array $params,array $cfg) {
-    if ($cfg['sign_mode']==='code_serial') return md5($cfg['partner_key'].$params['code'].$params['serial']);
-    if ($cfg['sign_mode']==='sorted_fields') {
-        $fields=array_intersect_key($params,array_flip(['code','command','partner_id','request_id','serial','telco']));
-        ksort($fields,SORT_STRING);
-        return md5($cfg['partner_key'].implode('',$fields));
-    }
-    throw new RuntimeException('TSR signature mode has not been configured.');
+    $key=$cfg['partner_key'];
+    if ($params['command']==='charging') return md5($key.$params['code'].$params['command'].$params['partner_id'].$params['request_id'].$params['serial'].$params['telco']);
+    if ($params['command']==='check') return md5($key.$params['command'].$params['partner_id'].$params['request_id']);
+    throw new RuntimeException('Unsupported TSR command.');
 }
 function kp_topup_provider_charge(array $order, $code, $serial) {
     if (($order['provider']??'')!=='thesieure') throw new RuntimeException('Không chuyển thẻ của cổng cũ sang Thẻ Siêu Rẻ.');
@@ -384,17 +405,13 @@ function kp_topup_provider_charge(array $order, $code, $serial) {
 function kp_topup_provider_check($id) {
     $cfg=kp_topup_cfg();
     $order=kp_topup_read_file(kp_topup_path('orders',$id));
-    if (!$order || empty($order['sealed_card'])) throw new RuntimeException('Giao dịch thiếu dữ liệu đối soát, cần kiểm tra thủ công.');
-    if (($order['provider']??'')!=='thesieure') throw new RuntimeException('Giao dịch cổng cũ cần đối soát riêng.');
-    $card=json_decode(kp_topup_openbox($order['sealed_card'],$cfg['secret']),true);
-    if (!is_array($card)||empty($card['code'])||empty($card['serial'])) throw new RuntimeException('Thông tin thẻ không hợp lệ.');
-    $p=[
-        'command'=>'check','partner_id'=>$cfg['partner_id'],'request_id'=>$id,
-        'telco'=>$order['telco'],'code'=>$card['code'],'serial'=>$card['serial'],
-        'amount'=>$order['amount']
-    ];
+    if (!$order || ($order['provider']??'')!=='thesieure') throw new RuntimeException('Giao dịch cổng cũ cần đối soát riêng.');
+    $p=['command'=>'check','partner_id'=>$cfg['partner_id'],'request_id'=>$id];
     $p['sign']=kp_tsr_request_sign($p,$cfg);
-    return kp_topup_provider_request($p);
+    $response=kp_topup_provider_request($p);
+    if (in_array((int)($response['status']??0),[100,101,102,103,104],true)) throw new RuntimeException('TSR check request error '.(int)$response['status']);
+    if (($response['request_id']??null)!==$id || strtoupper((string)($response['telco']??''))!==$order['telco']) throw new RuntimeException('TSR check response does not match order.');
+    return $response;
 }
 function kp_topup_status_label($status) {
     $labels = [
