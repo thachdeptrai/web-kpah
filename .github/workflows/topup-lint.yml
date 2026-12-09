@@ -60,6 +60,13 @@ jobs:
           php -l app/includes/admin_security.php
       - name: Test topup conversions and idempotency status labels
         run: php tests/topup_smoke.php
+      - name: Check public TSR fee table live (no credentials)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 15 'https://thesieure.com/doithecao' -o /tmp/tsr-fee.html
+          php -r 'define("KP_ROOT",getcwd());require "app/includes/topup_core.php";$rows=kp_tsr_parse_fees(file_get_contents("/tmp/tsr-fee.html"));foreach($rows as $name=>$fees)echo $name.": ".count($fees)." denominations\n";if(count($rows)<6)exit(1);'
       - name: Test bank farmer reward allocation and idempotency
         run: php tests/bank_farmer_smoke.php
       - name: Verify admin guard, TOTP and dump protection
