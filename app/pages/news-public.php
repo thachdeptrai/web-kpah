@@ -13,7 +13,7 @@ kp_public_page_start('Tin tức','news','Tin nổi bật và cập nhật mới 
 <a class="lp-inline-link" href="#ls108-guide">Hướng dẫn tham gia ↓</a></div>
 <div class="ls108-emblem" aria-hidden="true"><strong>108</strong><span>BOSS LƯƠNG SƠN</span></div>
 </header>
-<div class="ls108-stats"><div><strong>19:00 – 00:00</strong><span>Chủ nhật → thứ Hai</span></div><div><strong>108 boss</strong><span>Cấp độ 40 – 80</span></div><div><strong>2%</strong><span>Cơ hội nhận Ấn Hắc Thị</span></div></div>
+<div class="ls108-stats"><div><strong>19:00 – 00:00</strong><span>Chủ nhật → thứ Hai</span></div><div><strong>108 boss</strong><span>Cấp độ 40 – 80</span></div><div><strong>Ấn Hắc Thị</strong><span>Có tỷ lệ rơi khi hạ boss</span></div></div>
 <div class="ls108-body">
 <h3 id="ls108-guide">01. Thời gian và cơ chế sự kiện</h3>
 <p>Sự kiện bắt đầu lúc <strong>19:00 Chủ nhật hằng tuần</strong> và kết thúc lúc <strong>00:00 thứ Hai</strong> theo giờ máy chủ, hoặc sớm hơn nếu toàn bộ 108 boss bị hạ. Boss xuất hiện tại các map luyện cấp hợp lệ trên toàn server, không tập trung ở Trường Giang. Boss chủ động tấn công người chơi từ cấp 40; sau khi bị tiêu diệt, boss không hồi sinh trong đợt sự kiện.</p>
@@ -37,7 +37,7 @@ kp_public_page_start('Tin tức','news','Tin nổi bật và cập nhật mới 
 </tbody><tfoot><tr><th scope="row">Tổng toàn sự kiện</th><td>108</td><td>15.200</td><td>15.200</td><td>22.100.000</td></tr></tfoot></table></div>
 <p class="ls108-note">Tổng thưởng là tổng tài nguyên của tất cả 108 boss, không phải phần thưởng đảm bảo cho một người chơi. Lượng nhận từ sự kiện không tự mở khóa quyền giao dịch Lượng.</p>
 <h3>04. Vật phẩm hiếm — Ấn Hắc Thị</h3>
-<p>Mỗi lần hạ boss có <strong>2% cơ hội</strong> nhận thêm 1 Ấn Hắc Thị nếu hành trang còn chỗ hoặc nhân vật đã có vật phẩm này. Tỷ lệ áp dụng cho từng lần hạ boss, không có cơ chế bảo đảm rơi sau một số lượt nhất định trong sự kiện.</p>
+<p>Mỗi lần hạ boss có tỷ lệ rơi thêm 1 <strong>Ấn Hắc Thị</strong> nếu hành trang còn chỗ hoặc nhân vật đã có vật phẩm này. Vật phẩm không rơi chắc chắn sau mỗi lần hạ boss.</p>
 <h3>05. Top truy bắt</h3>
 <p>Tại NPC Gian hàng nông dân, chọn <strong>Top truy bắt</strong> để xem 10 nhân vật dẫn đầu trong đợt sự kiện. Bảng ghi nhận số boss đã hạ cùng tổng Lượng, Lượng khóa và Xu nhận được. Xếp hạng ưu tiên số boss tiêu diệt, sau đó đến tổng Lượng khóa; nếu vẫn bằng nhau thì xếp theo tên nhân vật. Bảng không có phần thưởng xếp hạng riêng được công bố.</p>
 <h3>06. Bí quyết tham gia</h3>
