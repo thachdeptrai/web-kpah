@@ -1,26 +1,25 @@
 # Nạp thẻ tự động KPAH — Thesieure.com
 
-- Bảng phí công khai: https://thesieure.com/doithecao (nhóm Thành viên).
-- Merchant: https://thesieure.com/merchant/list (yêu cầu đăng nhập).
-- API adapter: HTTPS POST https://thesieure.com/chargingws/v2.
+Tài liệu: https://thesieure.com/tai-lieu-api?tab=charging
+
+- API: POST https://thesieure.com/chargingws/v2 (application/x-www-form-urlencoded).
+- Biểu phí Merchant: GET https://thesieure.com/chargingws/v2/getfee?partner_id=YOUR_PARTNER_ID.
 - Callback: https://nghienkpah.io.vn/api/card-callback (GET, form POST hoặc JSON POST).
 
-## Danh mục và báo giá
+## Cấu hình riêng tư
+Chỉ cần partner_id và partner_key của Thesieure.com trong config/topup.local.php (hoặc KPAH_CARD_PARTNER_ID và KPAH_CARD_PARTNER_KEY). Không dùng khóa của cổng cũ, không commit khóa. Không cần card_provider hoặc card_sign_mode.
+Nếu Merchant bật IP whitelist, phải cho phép IP outbound của VPS. PHP cần cURL, OpenSSL và storage/topup có quyền ghi; ví VNĐ và database phải hoạt động.
 
-Danh mục nhà mạng và mệnh giá được lấy từ bảng phí công khai, cache 5 phút. Chỉ hiện các nhà mạng có nhãn xác định và mệnh giá có phí hợp lệ. Khi mất kết nối, có thể hiện báo giá cũ tối đa 30 phút kèm thời điểm cập nhật. API báo giá yêu cầu phiên người chơi hợp lệ; backend kiểm tra lại tổ hợp nhà mạng/mệnh giá trước khi gửi thẻ. Danh mục công khai không bảo đảm mọi Merchant được phép nhận mọi mệnh giá.
+## Chữ ký theo tài liệu
+- charging: md5(partner_key . code . command . partner_id . request_id . serial . telco).
+- check: md5(partner_key . command . partner_id . request_id). Không cần gửi PIN/serial.
+- callback_sign: md5(partner_key . code . serial).
 
-Nạp thẻ mới vào ví VNĐ; không dùng bảng gói quy đổi Lượng để giới hạn mệnh giá. Ví chỉ được cộng số thực nhận sau khi đối soát qua HTTPS với đối tác. Callback không tự cộng tiền. Không thay đổi SQL, bảng đổi Lượng hoặc nạp ngân hàng.
+## Biểu phí và trạng thái
+Danh mục lấy từ getfee theo Merchant, cache riêng 5 phút. Không dùng HTML làm nguồn xác thực mệnh giá cho nạp thật. Nếu refresh lỗi, chỉ hiển thị báo giá cache tối đa 30 phút và không gửi thẻ với báo giá cũ.
+Chỉ cộng số tiền thực nhận amount khi check xác nhận status=1, request_id/nhà mạng/mệnh giá khớp. Callback không tự cộng tiền. Status 2 cần đối soát, 3 thẻ lỗi, 4 bảo trì, 99 chờ; 100–104 là lỗi request, không coi là thẻ sai. Không gửi lại thẻ đã tiếp nhận khi kết quả chưa rõ.
+Đơn mới nhận VNĐ vào ví; không đổi SQL, gói Lượng hay nạp ngân hàng.
 
-## Chuyển Merchant an toàn
-
-Tài liệu Merchant chính thức chưa truy cập được nếu không đăng nhập. Endpoint công khai phản hồi JSON khi thiếu đầu vào; chữ ký, dạng phản hồi, callback và quyền Merchant vẫn phải xác minh bằng tài khoản Merchant trước khi mở nạp thật.
-
-Cấu hình riêng tư trên VPS: config/topup.local.php, hoặc biến môi trường tương ứng.
-- card_provider / KPAH_CARD_PROVIDER: thesieure, chỉ khi khóa thực sự thuộc Thesieure.com.
-- card_sign_mode / KPAH_CARD_SIGN_MODE: code_serial (MD5 key + code + serial) hoặc sorted_fields (MD5 key + giá trị các trường code, command, partner_id, request_id, serial, telco theo thứ tự tên). Chọn sau khi đối chiếu tài liệu Merchant; không thử lại giao dịch charging với chữ ký khác.
-- partner_id / KPAH_CARD_PARTNER_ID và partner_key / KPAH_CARD_PARTNER_KEY: khóa Merchant Thesieure, không commit.
-- signing_secret / KPAH_TOPUP_SIGNING_SECRET: khóa nội bộ ổn định; không đổi khi còn đơn cần đối soát.
-
-Nạp thật mặc định đóng nếu chưa xác nhận nhà cung cấp và kiểu chữ ký. Không gửi khóa hoặc PIN của nhà cung cấp cũ sang Thesieure. Đơn cũ không có nhãn provider=thesieure phải đối soát riêng với cổng cũ trước khi chuyển khóa; không gửi lại mã thẻ. Giữ nguyên dữ liệu storage/topup và lịch sử.
-
-Kiểm thử staging với Merchant hợp lệ, callback đúng/sai chữ ký, callback lặp, sai mệnh giá và đối soát trước khi mở production. PHP cần curl, openssl, DOM, quyền ghi storage/topup và HTTPS. Không ghi PIN, serial hoặc Partner Key vào log.
+## Chuyển cổng
+Đơn cũ không có provider=thesieure cần đối soát riêng, không gửi PIN sang cổng mới. Giữ dữ liệu storage/topup, signing_secret ổn định và sao lưu trước khi thay Merchant. Nếu khóa mã hóa nội bộ được dẫn xuất từ Partner Key cũ, đổi key có thể ảnh hưởng việc giải mã hoặc kiểm tra trùng thẻ của đơn cũ.
+Chưa thử giao dịch thực với Merchant production. Không đưa PIN, serial, Partner Key vào log.
