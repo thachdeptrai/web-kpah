@@ -62,10 +62,12 @@ foreach (['app/pages/my-giftcodes.php','app/pages/notifications.php','app/pages/
 }
 $notice=file_get_contents(KP_ROOT.'/app/pages/notifications.php');
 check(strpos($notice,'if($unreadCount>0)')!==false,'read-all only offered with unread items');
-check(strpos($notice,'data-auto-notification-read')!==false,'inbox auto read form');
+check(strpos($notice,'data-notification-read-on-exit')!==false,'inbox auto read form');
 check(strpos($notice,'through_id')!==false,'rendered snapshot ID');
 $autoSource=file_get_contents(KP_ROOT.'/assets/js/notification-auto-read.js');
-check(strpos($autoSource,'form.submit()')!==false && strpos($autoSource,'document.visibilityState')!==false,'only visible inbox posts automatic read');
+check(strpos($autoSource,"addEventListener('pagehide',fallback)")!==false && strpos($autoSource,'navigator.sendBeacon')!==false,'visible inbox acknowledges on page departure');
+check(strpos($autoSource,'form.submit()')===false && strpos($autoSource,"addEventListener('visibilitychange', noteVisible)")!==false,'opening or hiding inbox does not acknowledge');
+check(strpos($notice,'http_response_code(204)')!==false,'automatic acknowledgement does not redirect');
 check(strpos($autoSource,'auto_read')!==false,'automatic read suppresses extra success toast');
 $orders=file_get_contents(KP_ROOT.'/app/pages/order-tracker.php');
 check(strpos($orders,'uc-state-pill')!==false,'payment status presentation uses backend states');
