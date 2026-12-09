@@ -31,7 +31,7 @@ $secret='a very long dedicated signing secret for tests';
 check(strlen(kp_topup_hmac('123456789','SERIAL1',$secret)),64,'card fingerprint size');
 if (function_exists('openssl_encrypt')) {
     $sealed=kp_topup_secretbox(json_encode(['code'=>'TESTCODE123','serial'=>'SERIAL123']),$secret);
-    check(json_decode(kp_topup_openbox($sealed,$secret),true)['code'],'TESTCODE123','TheCaoSieuToc encrypted check payload');
+    check(json_decode(kp_topup_openbox($sealed,$secret),true)['code'],'TESTCODE123','Encrypted card check payload');
     try { kp_topup_openbox($sealed,'another unrelated test signing secret');fwrite(STDERR,"FAIL wrong decryption secret accepted\n");exit(1); }
     catch(RuntimeException $e) {echo "OK wrong secret rejected\n";}
 }
@@ -62,10 +62,10 @@ $tsr=kp_tsr_parse_fees($fixture);
 check($tsr['VIETTEL'][10000],23.0,'TSR nested logo');
 check($tsr['VIETTEL'][100000],18.5,'TSR decimal fee');
 check($tsr['VINAPHONE'][10000],16.0,'TSR heading carrier');
-check(isset($tsr['MOBIFONE']),false,'TSR unsupported carrier not misidentified');
-check($tsr['VIETNAMOBILE'][10000],38.0,'TSR Vietnamobile distinct carrier');
-$gateFixture='<div><img alt="Gate" src="/img/gate.png"><table><tr><th>Nhóm</th><th>5,000đ</th><th>10,000,000đ</th></tr><tr><td>Thành viên</td><td>20 %</td><td>22 %</td></tr></table></div>';
-check(kp_tsr_parse_fees($gateFixture)['GATE'],[5000=>20.0,10000000=>22.0],'TSR catalog includes all valid wallet amounts');
+check(isset($tsr['MOBIFONE']),false,'TSR Vietnamobile not misidentified as Mobifone');
+check($tsr['VNMOBI'][10000],38.0,'TSR Vietnamobile distinct carrier');
+$scoinFixture='<div><img alt="Scoin" src="/img/scoin.png"><table><tr><th>Nhóm</th><th>5,000đ</th><th>10,000,000đ</th></tr><tr><td>Thành viên</td><td>20 %</td><td>22 %</td></tr></table></div>';
+check(kp_tsr_parse_fees($scoinFixture)['SCOIN'],[5000=>20.0,10000000=>22.0],'TSR catalog includes all valid wallet amounts');
 $signParams=['telco'=>'VIETTEL','code'=>'PIN123','serial'=>'SER123','request_id'=>'ORDER','partner_id'=>'PID','command'=>'charging','amount'=>20000];
 check(kp_tsr_request_sign($signParams,['partner_key'=>'KEY','sign_mode'=>'code_serial']),md5('KEYPIN123SER123'),'TSR code/serial signature');
 check(kp_tsr_request_sign($signParams,['partner_key'=>'KEY','sign_mode'=>'sorted_fields']),md5('KEYPIN123chargingPIDORDERSER123VIETTEL'),'TSR sorted-fields signature');
