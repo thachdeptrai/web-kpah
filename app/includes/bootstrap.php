@@ -34,3 +34,5 @@ require_once __DIR__ . '/referrals.php';
 
 date_default_timezone_set((string) kp_config('app.timezone', 'Asia/Ho_Chi_Minh'));
 kp_session_start();
+require_once __DIR__ . '/file_cache_retention.php';
+kp_file_cache_maybe_prune();
