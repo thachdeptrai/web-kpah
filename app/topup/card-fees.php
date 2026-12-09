@@ -10,7 +10,7 @@ catch(Throwable $e) { kp_log('card quote authentication unavailable',$e);http_re
 if ($userId < 1) {http_response_code(401);echo json_encode(['ok'=>false]);exit;}
 $telco=strtoupper(trim((string)($_GET['telco']??'')));
 $amount=filter_var($_GET['amount']??null,FILTER_VALIDATE_INT);
-if (!in_array($telco,['VINAPHONE','GARENA','ZING','VCOIN','VIETTEL','MOBIFONE'],true) || $amount===false || !array_key_exists((int)$amount,kp_card_packages())) {http_response_code(422);echo json_encode(['ok'=>false]);exit;}
+if (!isset(kp_tsr_carrier_labels()[$telco]) || $amount===false || $amount<5000 || $amount>10000000) {http_response_code(422);echo json_encode(['ok'=>false]);exit;}
 try {
     list($allowed,$retry)=kp_rate_limit('topup_quote', (string)$userId.'|'.kp_client_ip(), 30, 60, true);
     if (!$allowed) {http_response_code(429);echo json_encode(['ok'=>false,'message'=>'Yêu cầu quá nhiều.']);exit;}
