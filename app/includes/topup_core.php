@@ -185,23 +185,65 @@ function kp_topup_openbox($encoded,$secret) {
     return $raw;
 }
 function kp_topup_provider_fee($telco,$faceValue) {
-    $cfg=kp_topup_cfg();
-    if (!$cfg['card_ready']) throw new RuntimeException('Chưa cấu hình merchant.');
-    $url='https://thecaosieutoc.vn/chargingws/v2/getfee?'.http_build_query(['partner_id'=>$cfg['partner_id']]);
-    $h=curl_init($url);
-    curl_setopt_array($h,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>10,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_FOLLOWLOCATION=>false]);
-    $body=curl_exec($h); $http=(int)curl_getinfo($h,CURLINFO_HTTP_CODE);curl_close($h);
-    if (!is_string($body)||$http!==200||strlen($body)>100000) throw new RuntimeException('Không lấy được bảng phí của đối tác.');
-    $rows=json_decode($body,true);
-    if (!is_array($rows)) throw new RuntimeException('Bảng phí đối tác chưa hợp lệ.');
-    foreach($rows as $row) {
-        if (!is_array($row) || strtoupper((string)($row['telco']??''))!==$telco || (int)($row['value']??0)!==$faceValue) continue;
-        $fee=$row['fees']??null;
-        if (!is_numeric($fee)||(float)$fee<0||(float)$fee>=100) throw new RuntimeException('Phí thẻ ngoài giới hạn.');
-        $basisPoints=(int)round((float)$fee*100);
-        return ['fee'=>$fee,'net'=>intdiv($faceValue*(10000-$basisPoints),10000)];
+    $cache=kp_topup_root().'/tsr-fees.json';
+    $rows=null;
+    if (is_file($cache) && time()-filemtime($cache)<300) {
+        $rows=json_decode((string)@file_get_contents($cache),true);
     }
-    throw new RuntimeException('Đối tác chưa hỗ trợ nhà mạng hoặc mệnh giá đã chọn.');
+    if (!is_array($rows)) {
+        $h=curl_init('https://thesieure.com/');
+        curl_setopt_array($h,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>10,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_FOLLOWLOCATION=>false]);
+        $body=curl_exec($h);$http=(int)curl_getinfo($h,CURLINFO_HTTP_CODE);curl_close($h);
+        if (!is_string($body)||$http!==200||strlen($body)>3000000) throw new RuntimeException('Không lấy được bảng phí Thẻ Siêu Rẻ.');
+        $dom=new DOMDocument();
+        if (!@$dom->loadHTML('<?xml encoding="UTF-8">'.$body,LIBXML_NONET)) throw new RuntimeException('HTML bảng phí không hợp lệ.');
+        $xp=new DOMXPath($dom);
+        $rows=[];$ambiguous=[];
+        foreach ($xp->query('//table') as $table) {
+            $header=null;$member=null;
+            foreach ($xp->query('.//tr',$table) as $tr) {
+                $cells=[];
+                foreach ($xp->query('./th|./td',$tr) as $cell) $cells[]=trim(preg_replace('/\\s+/u',' ',$cell->textContent));
+                if (($cells[0]??'')==='Nhóm') $header=$cells;
+                if (($cells[0]??'')==='Thành viên') $member=$cells;
+            }
+            if (!$header||!$member||count($header)!==count($member)) continue;
+            // Identify the carrier from explicit table metadata or nearby heading, never table order.
+            $label=$table->getAttribute('id').' '.$table->getAttribute('data-telco').' '.$table->getAttribute('aria-label');
+            foreach ($xp->query('./caption|.//img',$table) as $node) $label.=' '.$node->textContent.' '.$node->getAttribute('alt').' '.$node->getAttribute('src');
+            $prev=$table->previousSibling;
+            while ($prev && $prev->nodeType!==XML_ELEMENT_NODE) $prev=$prev->previousSibling;
+            if ($prev && strtolower($prev->nodeName)!=='table') {
+                $label.=' '.$prev->textContent;
+                foreach ($xp->query('.//img',$prev) as $img) $label.=' '.$img->getAttribute('alt').' '.$img->getAttribute('src');
+            }
+            preg_match_all('/(?<![a-z])(viettel|vinaphone|mobifone|garena|zing|vcoin)(?![a-z])/i',$label,$matches);
+            $names=array_unique(array_map('strtoupper',$matches[1]));
+            if (count($names)!==1) continue;
+            $name=reset($names);
+            if (isset($rows[$name])) {$ambiguous[$name]=true;continue;}
+            $fees=[];
+            for ($i=1;$i<count($header);$i++) {
+                if (!preg_match('/^([0-9][0-9,.]*)\\s*(?:đ|₫|VND)$/ui',$header[$i],$m)) continue;
+                $value=(int)str_replace([',','.'],'',$m[1]);
+                if (!preg_match('/^([0-9]+(?:[.,][0-9]+)?)\\s*%$/u',$member[$i],$f)) continue;
+                $fee=(float)str_replace(',','.',$f[1]);
+                if ($value>0 && $fee>=0 && $fee<100) $fees[$value]=$fee;
+            }
+            if ($fees) $rows[$name]=$fees;
+        }
+        foreach ($ambiguous as $name=>$unused) unset($rows[$name]);
+        if (!$rows) throw new RuntimeException('Không xác định được nhà mạng trong bảng phí Thẻ Siêu Rẻ.');
+        $tmp=@tempnam(dirname($cache),'tsr-');
+        if ($tmp!==false) {
+            if (@file_put_contents($tmp,json_encode($rows),LOCK_EX)!==false) @rename($tmp,$cache);
+            if (is_file($tmp)) @unlink($tmp);
+        }
+    }
+    $fee=$rows[$telco][$faceValue]??null;
+    if (!is_numeric($fee)||(float)$fee<0||(float)$fee>=100) throw new RuntimeException('Chưa có báo giá Thẻ Siêu Rẻ cho nhà mạng và mệnh giá này.');
+    $basisPoints=(int)round((float)$fee*100);
+    return ['fee'=>$fee,'net'=>intdiv($faceValue*(10000-$basisPoints),10000)];
 }
 function kp_topup_user() {
     $id = (int)($_SESSION['kp_user_id'] ?? 0);
