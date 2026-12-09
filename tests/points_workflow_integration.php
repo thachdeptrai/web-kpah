@@ -181,4 +181,13 @@ $rows->execute([$broadcastTitle]);$after=$rows->fetchAll(PDO::FETCH_ASSOC);
 point_ok((int)$after[0]['is_read']===1 && (int)$after[1]['is_read']===0,'one player reading does not mark other inboxes');
 try {kp_center_broadcast($db,'','bad','');point_ok(false,'blank title rejected');} catch(InvalidArgumentException $e){point_ok(true,'blank title rejected');}
 try {kp_center_broadcast($db,'bad','bad','https://example.test');point_ok(false,'external link rejected');} catch(InvalidArgumentException $e){point_ok(true,'external link rejected');}
+// Seven-day retention: only expired security history is physically removed.
+$beforeNotices=(int)$db->query(kp_center_sql('SELECT COUNT(*) FROM kp_user_notifications'))->fetchColumn();
+$db->exec(kp_center_sql("INSERT INTO kp_user_security_events (user_id,event_type,device_label,created_at) VALUES (101,'login','retention-old',DATE_SUB(NOW(), INTERVAL 8 DAY)),(101,'login','retention-recent',DATE_SUB(NOW(), INTERVAL 6 DAY)),(202,'login','retention-other-old',DATE_SUB(NOW(), INTERVAL 8 DAY))"));
+$history=array_column(kp_center_security($db,101),'device_label');
+point_ok(in_array('retention-recent',$history,true)&&!in_array('retention-old',$history,true),'security history filters expired rows before cleanup');
+point_ok(kp_center_prune_security($db)>=2,'cleanup deletes expired events across users');
+point_ok((int)$db->query(kp_center_sql("SELECT COUNT(*) FROM kp_user_security_events WHERE device_label IN ('retention-old','retention-other-old')"))->fetchColumn()===0,'old events physically removed');
+point_ok((int)$db->query(kp_center_sql("SELECT COUNT(*) FROM kp_user_security_events WHERE device_label='retention-recent'"))->fetchColumn()===1,'recent event retained');
+point_ok((int)$db->query(kp_center_sql('SELECT COUNT(*) FROM kp_user_notifications'))->fetchColumn()===$beforeNotices,'retention does not touch inboxes');
 echo "Point workflow integration PASS\n";
