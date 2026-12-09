@@ -167,4 +167,18 @@ foreach(['kp_points_rewards'=>'id','kp_points_reward_display'=>'reward_id','kp_p
 $missing=false;
 try {kp_points_admin_delete_reward($db,$draftId);}catch(RuntimeException $e){$missing=true;}
 point_ok($missing,'deletion replay cannot remove an already deleted gift');
+// Broadcast uses one set-based insert into Point schema, independently read per account.
+$broadcastTitle='CI broadcast fixture';
+$expected=(int)$db->query('SELECT COUNT(*) FROM team_user WHERE id>0 AND ban=0')->fetchColumn();
+point_ok($expected>=2,'broadcast has multiple active fixture accounts');
+point_ok(kp_center_broadcast($db,$broadcastTitle,'Thông báo chung','/tin-tuc')===$expected,'broadcast reports exact affected accounts');
+$rows=$db->prepare(kp_center_sql('SELECT id,user_id,is_read,link_path FROM kp_user_notifications WHERE title=? ORDER BY user_id'));
+$rows->execute([$broadcastTitle]);$sent=$rows->fetchAll(PDO::FETCH_ASSOC);
+point_ok(count($sent)===$expected && count(array_unique(array_column($sent,'user_id')))===$expected,'one inbox entry per active account');
+point_ok(count(array_filter($sent,fn($r)=>(int)$r['is_read']===0&&$r['link_path']==='/tin-tuc'))===$expected,'every broadcast begins unread and retains internal link');
+$first=$sent[0];kp_center_mark_read_through($db,(int)$first['user_id'],(int)$first['id']);
+$rows->execute([$broadcastTitle]);$after=$rows->fetchAll(PDO::FETCH_ASSOC);
+point_ok((int)$after[0]['is_read']===1 && (int)$after[1]['is_read']===0,'one player reading does not mark other inboxes');
+try {kp_center_broadcast($db,'','bad','');point_ok(false,'blank title rejected');} catch(InvalidArgumentException $e){point_ok(true,'blank title rejected');}
+try {kp_center_broadcast($db,'bad','bad','https://example.test');point_ok(false,'external link rejected');} catch(InvalidArgumentException $e){point_ok(true,'external link rejected');}
 echo "Point workflow integration PASS\n";
