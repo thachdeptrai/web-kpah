@@ -43,4 +43,8 @@ $news=landing_read('app/pages/news-public.php');
 landing_assert(strpos($home,'/tin-tuc#108-luong-son-bac')!==false && strpos($news,'id="108-luong-son-bac"')!==false,'weekly boss guide linked from home');
 landing_assert(strpos($news,'15.200')!==false && strpos($news,'22.100.000')!==false && strpos($news,'19:00')!==false && strpos($news,'Ấn Hắc Thị')!==false,'weekly boss guide preserves rewards and schedule');
 landing_assert(strpos($news,'Gian hàng nông dân')!==false && strpos($news,'Top truy bắt')!==false,'weekly boss guide explains NPC and ranking');
+$featuredPos=strpos($home,'class="home-featured-news"');
+landing_assert($featuredPos!==false && $featuredPos<strpos($home,'class="home-stats"'),'featured news appears before community statistics');
+landing_assert(strpos($home,'class="home-featured-event" href="/tin-tuc#108-luong-son-bac"')!==false,'entire featured event links to guide');
+landing_assert(strpos($home,'Xem hướng dẫn')!==false,'featured event has clear call to action');
 echo "PASS: public landing page split\n";
