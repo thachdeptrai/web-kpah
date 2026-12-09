@@ -45,7 +45,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     $st->execute([$username]);
                     $user = $st->fetch();
                 }
-                // Username and email must share the same account-level attempt budgets.
+                // Username and email must share the same account-ID attempt budgets, independent of aliases.
                 if ($user) {
                     $accountKey=(string)$user['id'];
                     list($accountAllowed,$accountRetry)=kp_rate_limit('user_login_account',$accountKey,20,900,true);
