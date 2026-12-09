@@ -10,12 +10,14 @@ if (!empty($_SESSION['kp_user_id'])) {
 }
 $error = '';
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-    $username = trim((string)($_POST['username'] ?? ''));
-    $password = (string)($_POST['password'] ?? '');
+    $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
     if (!kp_csrf_check($_POST['csrf'] ?? '')) {
         $error = 'Phiên đăng nhập đã hết hạn. Hãy tải lại trang.';
     } elseif ($username === '' || $password === '') {
-        $error = 'Nhập đầy đủ tên tài khoản và mật khẩu.';
+        $error = 'Nhập tên tài khoản hoặc email và mật khẩu.';
+    } elseif (strlen($username)>254 || strlen($password)>128) {
+        $error = 'Thông tin đăng nhập hoặc mật khẩu không đúng.';
     } else {
         // Three independent budgets stop password spraying across user names,
         // distributed guessing of one account, and repeated guesses on a pair.
@@ -31,9 +33,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $error = 'Bạn thử quá nhiều lần. Hãy thử lại sau '.max(1, (int)ceil($retry / 60)).' phút.';
         } else {
             try {
-                $st = kp_db()->prepare('SELECT id, userid, username, password, email, phone FROM team_user WHERE username = ? AND ban = 0 LIMIT 1');
-                $st->execute([$username]);
-                $user = $st->fetch();
+                $db = kp_db();
+                if (filter_var($username,FILTER_VALIDATE_EMAIL)!==false) {
+                    // Refuse ambiguous legacy emails, including duplicates on banned accounts.
+                    $st = $db->prepare('SELECT id, userid, username, password, ban FROM team_user WHERE LOWER(TRIM(email)) = ? LIMIT 2');
+                    $st->execute([$identity]);
+                    $matches=$st->fetchAll(PDO::FETCH_ASSOC);
+                    $user=count($matches)===1 && (int)$matches[0]['ban']===0 ? $matches[0] : false;
+                } else {
+                    $st = $db->prepare('SELECT id, userid, username, password, email, phone FROM team_user WHERE username = ? AND ban = 0 LIMIT 1');
+                    $st->execute([$username]);
+                    $user = $st->fetch();
+                }
+                // Username and email must share the same account-level attempt budgets.
+                if ($user) {
+                    $accountKey=(string)$user['id'];
+                    list($accountAllowed,$accountRetry)=kp_rate_limit('user_login_account',$accountKey,20,900,true);
+                    list($accountPairAllowed,$accountPairRetry)=kp_rate_limit('user_login_account_ip',$ip.'|'.$accountKey,8,900,true);
+                    if (!$accountAllowed || !$accountPairAllowed) {
+                        $error='Bạn thử quá nhiều lần. Hãy thử lại sau '.max(1,(int)ceil(max($accountRetry,$accountPairRetry)/60)).' phút.';
+                        $user=false;
+                    }
+                }
                 $stored = $user ? (string)$user['password'] : '';
                 $valid = $user && kp_verify_account_password($password, $stored);
                 if ($valid) {
@@ -51,7 +72,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     header('Location: /tai-khoan');
                     exit;
                 }
-                $error = 'Tên tài khoản hoặc mật khẩu không đúng.';
+                if ($error==='') $error = 'Thông tin đăng nhập hoặc mật khẩu không đúng.';
             } catch (Throwable $e) {
                 kp_log('user login thất bại', $e);
                 $error = 'Chưa thể đăng nhập lúc này. Hãy thử lại sau.';
@@ -121,7 +142,7 @@ $version = trim((string)kp_config('app.version', ''));
             <img src="/assets/img/auth-login-adventure.webp" width="800" height="667" alt="" loading="eager" decoding="async">
         </figure>
         <ul class="rules">
-            <li><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span><strong>Tài khoản:</strong> nhập đúng tên tài khoản đã đăng ký.</span></li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span><strong>Tài khoản:</strong> dùng tên tài khoản hoặc email đã liên kết.</span></li>
             <li><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span><strong>Bảo mật:</strong> không chia sẻ mật khẩu hoặc mã xác minh.</span></li>
             <li><svg class="icon" aria-hidden="true"><use href="#i-user-add"/></svg><span>Chưa có tài khoản? <a class="brand-register-link" href="/dang-ky">Đăng ký miễn phí ngay <span>↗</span></a></span></li>
         </ul>
@@ -149,10 +170,10 @@ $version = trim((string)kp_config('app.version', ''));
                 <input type="hidden" name="csrf" value="<?= kp_e($csrf) ?>">
                 <div class="fields">
                     <div class="field">
-                        <label for="username">Tên tài khoản</label>
+                        <label for="username">Tên tài khoản hoặc Gmail / Email</label>
                         <div class="control">
                             <svg class="icon lead-icon" aria-hidden="true"><use href="#i-user"/></svg>
-                            <input id="username" name="username" type="text" inputmode="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="20" placeholder="Nhập tên tài khoản" required value="<?= kp_e($_POST['username'] ?? '') ?>">
+                            <input id="username" name="username" type="text" inputmode="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="254" placeholder="Tên đăng nhập hoặc email" required value="<?= kp_e(is_string($_POST['username'] ?? null)?substr($_POST['username'],0,254):'') ?>">
                         </div>
                     </div>
                     <div class="field">
