@@ -158,23 +158,31 @@ link_data={'csrf':link_token,'action':'update','email':'linked-other@example.tes
 check(other.request('/api/user-profile',link_data)[0]==422,'linking requires current account password')
 link_data['link_current_password']='FixturePass123'
 check(other.request('/api/user-profile',link_data)[0]==422,'linking requires issued OTP')
-link_sid=next(cookie.value for cookie in other.cookies if cookie.name=='KPAHREG')
-subprocess.run([PHP,str(ROOT/'tests/fixture_session.php'),link_sid,'profile-link'],check=True)
-check(other.request('/api/user-profile',dict(link_data,email_code='000000'))[0]==422,'wrong linking OTP rejected')
-check(other.request('/api/user-profile',dict(link_data,email='different@example.test'))[0]==422,'linking OTP bound to recipient')
-status,h,b=other.request('/api/user-profile',link_data)
-check(status==200 and json.loads(b)['ok'],'first-time email linking persisted with valid password and OTP')
-check('data-first-link="0"' in clean_page(other,'/ho-so'),'linked account returns to normal email-change flow')
-# Authenticate using the newly linked email, including mixed case and long address.
-mail_login=Client()
-mail_token=csrf(mail_login.request('/dang-nhap')[2])
-status,h,b=mail_login.request('/dang-nhap',{'csrf':mail_token,'username':'LINKED-OTHER@EXAMPLE.TEST','password':'IncorrectPass'})
-check(status==200 and 'Thông tin đăng nhập hoặc mật khẩu không đúng' in b,'email login rejects wrong password')
-status,h,b=mail_login.request('/dang-nhap',{'csrf':mail_token,'username':'LINKED-OTHER@EXAMPLE.TEST','password':'FixturePass123'})
-check(status==302 and h.get('Location')=='/tai-khoan','linked email login works case-insensitively')
-check('OtherHero' in clean_page(mail_login,'/nhan-vat'),'email login maps to correct original game account')
-
-
+# Apache owns its PHP session files; use the existing linked fixture there.
+if os.environ.get('KPAH_TEST_SESSION_FIXTURE')=='1':
+    link_sid=next(cookie.value for cookie in other.cookies if cookie.name=='KPAHREG')
+    subprocess.run([PHP,str(ROOT/'tests/fixture_session.php'),link_sid,'profile-link'],check=True)
+    check(other.request('/api/user-profile',dict(link_data,email_code='000000'))[0]==422,'wrong linking OTP rejected')
+    check(other.request('/api/user-profile',dict(link_data,email='different@example.test'))[0]==422,'linking OTP bound to recipient')
+    status,h,b=other.request('/api/user-profile',link_data)
+    check(status==200 and json.loads(b)['ok'],'first-time email linking persisted with valid password and OTP')
+    check('data-first-link="0"' in clean_page(other,'/ho-so'),'linked account returns to normal email-change flow')
+    # Authenticate using the newly linked email, including mixed case and long address.
+    mail_login=Client()
+    mail_token=csrf(mail_login.request('/dang-nhap')[2])
+    status,h,b=mail_login.request('/dang-nhap',{'csrf':mail_token,'username':'LINKED-OTHER@EXAMPLE.TEST','password':'IncorrectPass'})
+    check(status==200 and 'Thông tin đăng nhập hoặc mật khẩu không đúng' in b,'email login rejects wrong password')
+    status,h,b=mail_login.request('/dang-nhap',{'csrf':mail_token,'username':'LINKED-OTHER@EXAMPLE.TEST','password':'FixturePass123'})
+    check(status==302 and h.get('Location')=='/tai-khoan','linked email login works case-insensitively')
+    check('OtherHero' in clean_page(mail_login,'/nhan-vat'),'email login maps to correct original game account')
+else:
+    mail_login=Client()
+    mail_token=csrf(mail_login.request('/dang-nhap')[2])
+    status,h,b=mail_login.request('/dang-nhap',{'csrf':mail_token,'username':'ROUTEPLAYER@EXAMPLE.TEST','password':'IncorrectPass'})
+    check(status==200 and 'Thông tin đăng nhập hoặc mật khẩu không đúng' in b,'email login rejects wrong password')
+    status,h,b=mail_login.request('/dang-nhap',{'csrf':mail_token,'username':'ROUTEPLAYER@EXAMPLE.TEST','password':'FixturePass123'})
+    check(status==302 and h.get('Location')=='/tai-khoan','existing email login works case-insensitively on Apache')
+    check('FixtureHero' in clean_page(mail_login,'/nhan-vat'),'email login maps to original game account')
 check(other.request('/nhan-vat/chi-tiet?name=OtherHero')[0]==200,
       'second user may inspect owned character')
 status,h,b=other.request('/nhan-vat/chi-tiet?name=FixtureHero')
