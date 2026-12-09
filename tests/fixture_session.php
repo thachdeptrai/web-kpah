@@ -8,4 +8,11 @@ $_SESSION['kp_form_ts']=time()-10;
 $_SESSION['kp_email_code_hash']=hash('sha256','123456');
 $_SESSION['kp_email_code_expiry']=time()+300;
 $_SESSION['kp_email_code_email']='newroute@example.test';
+if (($argv[2]??'')==='profile-link') {
+    if ((int)($_SESSION['kp_user_id']??0)!==202) exit(1);
+    $_SESSION['kp_profile_email_hash']=hash('sha256','654321');
+    $_SESSION['kp_profile_email_expiry']=time()+300;
+    $_SESSION['kp_profile_email_target']='linked-other@example.test';
+    $_SESSION['kp_profile_email_user']=202;
+}
 session_write_close();
