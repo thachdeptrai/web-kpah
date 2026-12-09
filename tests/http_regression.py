@@ -198,6 +198,16 @@ check('Biểu mẫu đã hết hạn hoặc đã gửi' in b,'broadcast replay r
 for player in (c,other):
     inbox=clean_page(player,'/thong-bao')
     check(inbox.count('CI thông báo toàn server')==1,'broadcast delivered once to each inbox')
+    check('data-notification-read-on-exit="1"' in inbox and 'uc-record--notification uc-unread' in inbox,'opening inbox leaves unread styling intact')
+    repeated=clean_page(player,'/thong-bao')
+    check('data-notification-read-on-exit="1"' in repeated,'GET reload does not acknowledge inbox')
+    snapshot=re.search(r'name="through_id" value="(\d+)"',repeated).group(1)
+    acknowledge={'csrf':csrf(repeated),'action':'read_all','through_id':snapshot,'auto_read':'1'}
+    check(player.request('/thong-bao',dict(acknowledge,csrf='bad'))[0]==403,'read-on-exit requires CSRF')
+    check(player.request('/thong-bao',acknowledge)[0]==204,'read-on-exit acknowledges without redirect')
+    read_inbox=clean_page(player,'/thong-bao')
+    check('data-notification-read-on-exit="1"' not in read_inbox and 'uc-record--notification uc-unread' not in read_inbox,'reopening inbox shows acknowledged messages as read')
+
 check(other.request('/nhan-vat/chi-tiet?name=OtherHero')[0]==200,
       'second user may inspect owned character')
 status,h,b=other.request('/nhan-vat/chi-tiet?name=FixtureHero')
