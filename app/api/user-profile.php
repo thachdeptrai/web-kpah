@@ -45,6 +45,8 @@ if (!kp_csrf_check($_POST['csrf'] ?? '')) kp_profile_reply(['ok'=>false,'message
 $action=(string)($_POST['action'] ?? 'update'); $userId=(int)$_SESSION['kp_user_id'];
 $email=strtolower(trim((string)($_POST['email'] ?? ''))); $oldCode=trim((string)($_POST['old_email_code'] ?? '')); $newCode=trim((string)($_POST['email_code'] ?? ''));
 try {
+ $userId=kp_player_api_user_id();
+ if ($userId<1) kp_profile_reply(['ok'=>false,'message'=>'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.'],401);
  $db=kp_db(); $st=$db->prepare('SELECT email,phone,password FROM team_user WHERE id = ? AND ban = 0 LIMIT 1'); $st->execute([$userId]); $current=$st->fetch();
  if (!$current) kp_profile_reply(['ok'=>false,'message'=>'Không tìm thấy tài khoản.'],404);
  $oldEmail=strtolower(trim((string)$current['email']));
@@ -128,7 +130,7 @@ try {
     if ($up->rowCount()!==1) $writeStatus='stale';
    }
   } finally {
-   $release=$db->prepare('SELECT RELEASE_LOCK(?)');$release->execute(['kpah_reg_userid']);
+   try {$release=$db->prepare('SELECT RELEASE_LOCK(?)');$release->execute(['kpah_reg_userid']);} catch(Throwable $e) {kp_log('profile email lock release failed',$e);}
   }
   if ($writeStatus!=='ok') kp_profile_reply(['ok'=>false,'message'=>$writeStatus==='duplicate'?'Email này đã được tài khoản khác sử dụng.':'Tài khoản vừa thay đổi. Vui lòng tải lại trang.'],409);
  } else {
