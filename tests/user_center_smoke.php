@@ -9,6 +9,7 @@ function check($ok,$why){if(!$ok){fwrite(STDERR,"FAIL ".$why."\n");exit(1);}}
 class CenterStatement {
  public $params=[];public function execute($params){$this->params=$params;return true;}
  public function fetchAll($mode){return [];}
+ public function fetchColumn(){return 3;}
 }
 class CenterPdo {
  public $sql='';public $stmt;
@@ -24,6 +25,13 @@ check($db->stmt->params===[48],'gift user parameter');
 kp_center_notifications($db,48);
 check(strpos($db->sql,'WHERE user_id=?')!==false,'notification owner');
 check($db->stmt->params===[48],'notification user parameter');
+kp_center_mark_read_through($db,48,120);
+check(strpos($db->sql,'WHERE user_id=? AND is_read=0 AND id<=?')!==false,'notification auto-read only updates own inbox snapshot');
+check($db->stmt->params===[48,120],'notification auto-read binds account and latest displayed ID');
+try { kp_center_mark_read_through($db,48,0);check(false,'invalid snapshot rejected'); }
+catch(InvalidArgumentException $e) {check(true,'invalid snapshot rejected');}
+check(kp_center_unread_count($db,48)===3,'all unread counted beyond visible list');
+check($db->stmt->params===[48],'unread count scoped to player');
 kp_center_security($db,48);
 check(strpos($db->sql,'WHERE user_id=?')!==false,'security event owner');
 check($db->stmt->params===[48],'security user parameter');
@@ -54,6 +62,11 @@ foreach (['app/pages/my-giftcodes.php','app/pages/notifications.php','app/pages/
 }
 $notice=file_get_contents(KP_ROOT.'/app/pages/notifications.php');
 check(strpos($notice,'if($unreadCount>0)')!==false,'read-all only offered with unread items');
+check(strpos($notice,'data-auto-notification-read')!==false,'inbox auto read form');
+check(strpos($notice,'through_id')!==false,'rendered snapshot ID');
+$autoSource=file_get_contents(KP_ROOT.'/assets/js/notification-auto-read.js');
+check(strpos($autoSource,'form.submit()')!==false && strpos($autoSource,'document.visibilityState')!==false,'only visible inbox posts automatic read');
+check(strpos($autoSource,'auto_read')!==false,'automatic read suppresses extra success toast');
 $orders=file_get_contents(KP_ROOT.'/app/pages/order-tracker.php');
 check(strpos($orders,'uc-state-pill')!==false,'payment status presentation uses backend states');
 echo "User center smoke PASS\\n";
