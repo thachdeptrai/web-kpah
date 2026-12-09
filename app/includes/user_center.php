@@ -15,6 +15,20 @@ function kp_center_sql(string $sql,?string $schemaOverride=null): string {
     },$sql);
 }
 
+/** Rolling 7-day retention. Delete only website security history, in bounded batches. */
+function kp_center_prune_security($pdo): int {
+    $deleted=$pdo->exec(kp_center_sql('DELETE FROM kp_user_security_events WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) LIMIT 5000'));
+    if ($deleted===false) throw new RuntimeException('Security history cleanup failed.');
+    return (int)$deleted;
+}
+/** Shared throttle: avoid scanning the log table on every login or page view. */
+function kp_center_maybe_prune_security($pdo): void {
+    try {
+        list($allowed)=kp_rate_limit('security_history_retention',kp_points_schema_name(),1,300,true);
+        if ($allowed) kp_center_prune_security($pdo);
+    } catch (Throwable $e) { kp_log('security history retention unavailable',$e); }
+}
+
 function kp_center_event($userId, $type) {
     if ((int)$userId < 1 || !in_array($type, ['login','password_change'], true)) return;
     try {
@@ -33,6 +47,7 @@ function kp_center_event($userId, $type) {
         $hint = filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4) ? preg_replace('/\.\d+$/','.xxx',$ip) : 'IPv6 / không xác định';
         kp_db()->prepare(kp_center_sql('INSERT INTO kp_user_security_events (user_id,event_type,device_label,ip_hint) VALUES (?,?,?,?)'))
             ->execute([(int)$userId,$type,$ua,$hint]);
+        kp_center_maybe_prune_security(kp_db());
     } catch (Throwable $e) { kp_log('security event recording unavailable', $e); }
 }
 function kp_center_safe_path($path) {
@@ -105,7 +120,7 @@ function kp_center_unread_count($pdo,int $userId): int {
 }
 function kp_center_security($pdo,$userId,$max=50) {
     $st=$pdo->prepare(kp_center_sql('SELECT event_type,device_label,ip_hint,created_at
-        FROM kp_user_security_events WHERE user_id=? ORDER BY id DESC LIMIT '.max(1,min(100,(int)$max))));
+        FROM kp_user_security_events WHERE user_id=? AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER BY id DESC LIMIT '.max(1,min(100,(int)$max))));
     $st->execute([(int)$userId]); return $st->fetchAll(PDO::FETCH_ASSOC);
 }
 function kp_center_gift_history($pdo,$userId,$max=80) {
