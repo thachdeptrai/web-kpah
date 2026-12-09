@@ -18,14 +18,17 @@ function kp_topup_cfg() {
     $id=kp_topup_env('KPAH_CARD_PARTNER_ID',(string)($local['partner_id']??''));
     $key=kp_topup_env('KPAH_CARD_PARTNER_KEY',(string)($local['partner_key']??''));
     $secret=kp_topup_env('KPAH_TOPUP_SIGNING_SECRET',(string)($local['signing_secret']??''));
+    // Explicit provider binding prevents old merchant credentials going to a different company.
+    $provider=kp_topup_env('KPAH_CARD_PROVIDER',(string)($local['card_provider']??''));
+    $signMode=kp_topup_env('KPAH_CARD_SIGN_MODE',(string)($local['card_sign_mode']??''));
     // Domain-separated stable key to avoid needing a THIRD credential.
     if ($secret==='' && $key!=='') $secret=hash_hmac('sha256','kpah-card-data-v1',$key);
     $verified=kp_topup_env('KPAH_TOPUP_GAME_QUEUE_VERIFIED',!empty($local['game_queue_verified'])?'1':'0')==='1';
     $server=(int)kp_topup_env('KPAH_TOPUP_SERVER_ID',(string)($local['server_id']??'-1'));
     return [
         'partner_id'=>$id,'partner_key'=>$key,'secret'=>$secret,
-        'api_url'=>'https://thecaosieutoc.vn/chargingws/v2',
-        'card_ready'=>$id!=='' && $key!=='' && strlen($secret)>=32 && function_exists('curl_init') && function_exists('openssl_encrypt'),
+        'api_url'=>'https://thesieure.com/chargingws/v2','provider'=>$provider,'sign_mode'=>$signMode,
+        'card_ready'=>$provider==='thesieure' && in_array($signMode,['code_serial','sorted_fields'],true) && $id!=='' && $key!=='' && $id!=='DAN_PARTNER_ID_VAO_DAY' && $key!=='DAN_PARTNER_KEY_VAO_DAY' && strlen($secret)>=32 && function_exists('curl_init') && function_exists('openssl_encrypt'),
         'game_queue_verified'=>$verified,'server_id'=>$server
     ];
 }
@@ -358,28 +361,39 @@ function kp_topup_provider_request(array $params) {
     if (!is_array($data)) throw new RuntimeException('Phản hồi cổng thẻ chưa hợp lệ.');
     return $data;
 }
+function kp_tsr_request_sign(array $params,array $cfg) {
+    if ($cfg['sign_mode']==='code_serial') return md5($cfg['partner_key'].$params['code'].$params['serial']);
+    if ($cfg['sign_mode']==='sorted_fields') {
+        $fields=array_intersect_key($params,array_flip(['code','command','partner_id','request_id','serial','telco']));
+        ksort($fields,SORT_STRING);
+        return md5($cfg['partner_key'].implode('',$fields));
+    }
+    throw new RuntimeException('TSR signature mode has not been configured.');
+}
 function kp_topup_provider_charge(array $order, $code, $serial) {
+    if (($order['provider']??'')!=='thesieure') throw new RuntimeException('Không chuyển thẻ của cổng cũ sang Thẻ Siêu Rẻ.');
     $cfg = kp_topup_cfg();
     $p = [
         'telco' => $order['telco'], 'code' => $code, 'serial' => $serial,
         'amount' => $order['amount'], 'request_id' => $order['id'],
         'partner_id' => $cfg['partner_id'], 'command' => 'charging',
     ];
-    $p['sign'] = md5($cfg['partner_key'] . $code . $serial);
+    $p['sign'] = kp_tsr_request_sign($p,$cfg);
     return kp_topup_provider_request($p);
 }
 function kp_topup_provider_check($id) {
     $cfg=kp_topup_cfg();
     $order=kp_topup_read_file(kp_topup_path('orders',$id));
     if (!$order || empty($order['sealed_card'])) throw new RuntimeException('Giao dịch thiếu dữ liệu đối soát, cần kiểm tra thủ công.');
+    if (($order['provider']??'')!=='thesieure') throw new RuntimeException('Giao dịch cổng cũ cần đối soát riêng.');
     $card=json_decode(kp_topup_openbox($order['sealed_card'],$cfg['secret']),true);
     if (!is_array($card)||empty($card['code'])||empty($card['serial'])) throw new RuntimeException('Thông tin thẻ không hợp lệ.');
     $p=[
         'command'=>'check','partner_id'=>$cfg['partner_id'],'request_id'=>$id,
         'telco'=>$order['telco'],'code'=>$card['code'],'serial'=>$card['serial'],
-        'amount'=>$order['amount'],
-        'sign'=>md5($cfg['partner_key'].$card['code'].$card['serial'])
+        'amount'=>$order['amount']
     ];
+    $p['sign']=kp_tsr_request_sign($p,$cfg);
     return kp_topup_provider_request($p);
 }
 function kp_topup_status_label($status) {
@@ -538,7 +552,7 @@ function kp_topup_auto_recheck_cards($userId = null, $limit = 3): int {
     $checked=0;
     foreach(kp_topup_recent('orders',$userId,$userId===null?160:35) as $order){
         if($checked >= $limit)break;
-        if(($order['delivery_mode']??'game')!=='wallet')continue;
+        if(($order['delivery_mode']??'game')!=='wallet'||($order['provider']??'')!=='thesieure')continue;
         if(!in_array(($order['status']??''),['submitting','pending'],true))continue;
         if($now-(int)($order['created_at']??0)<35)continue;
         if($now-(int)($order['auto_check_at']??0)<120)continue;
