@@ -23,3 +23,8 @@ Phiên bản này tạo thông báo bảo mật khi **đổi mật khẩu thành
 - Việc lưu security log là best-effort (không khiến đăng nhập hoặc đổi mật khẩu bị khóa nếu bảng nhật ký tạm lỗi).
 - Do dữ liệu người dùng nhạy cảm, tất cả trang yêu cầu session đã xác minh và truy vấn có tham số ràng buộc theo account ID.
 - Người dùng có thể nhìn thấy thông báo tại góc phải cho các luồng đã tích hợp. Tính năng toàn bộ admin và callback thanh toán cần bổ sung từng thao tác, không được tự quảng cáo là đã đồng bộ toàn hệ thống.
+
+## Cache dạng file
+- `storage/topup/topnap-card-cache.json` và `storage/topup/tsr-fees-v5-<hash>.json`: xóa khi thời điểm sửa file cũ hơn 7 ngày; TTL sử dụng cache hiện tại không thay đổi.
+- Kiểm tra tối đa mỗi 5 phút từ bootstrap website và tác vụ CLI bảo trì đã có. Nếu VPS không chạy PHP thì việc dọn thực hiện khi hoạt động trở lại.
+- Giữ nguyên cơ chế GC rate-limit 2 ngày. Không xóa session PHP, TOTP replay, file lock, cấu hình, giftcode catalog, game download, đơn nạp thẻ, nhật ký ví VNĐ hoặc giao dịch chưa đối soát. Chỉ dọn file theo danh sách cho phép, không quét đệ quy storage.
