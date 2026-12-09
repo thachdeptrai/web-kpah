@@ -27,14 +27,31 @@
     var amountField = card.querySelector('[name=amount]');
     var currencyField = card.querySelector('[name=currency]');
     var telcoField=card.querySelector('[name=telco]');
-    var packages={'10000':{luong:250,luonglock:500},'50000':{luong:1500,luonglock:3000},'100000':{luong:3500,luonglock:7000},'500000':{luong:20000,luonglock:40000},'1000000':{luong:45000,luonglock:90000}};
+    var catalog={};
+    try{catalog=JSON.parse(card.getAttribute('data-card-catalog')||'{}');}catch(e){}
+    function fillAmounts(){
+      var previous=amountField.value;
+      var amounts=catalog[telcoField.value]||[];
+      amountField.textContent='';
+      var placeholder=document.createElement('option');
+      placeholder.value='';placeholder.textContent=amounts.length?'Chọn mệnh giá':'Chọn loại thẻ trước';
+      amountField.appendChild(placeholder);
+      amounts.forEach(function(value){
+        var option=document.createElement('option');
+        option.value=String(value);
+        option.textContent=Number(value).toLocaleString('vi-VN')+'đ';
+        amountField.appendChild(option);
+      });
+      amountField.disabled=!amounts.length;
+      if(amounts.indexOf(Number(previous))!==-1)amountField.value=previous;
+    }
     var tick=0;
     var recalc=function(){
       var amount=Number(amountField.value);
       var telco=telcoField.value;
       var current=++tick;
-      if(!Number.isSafeInteger(amount)||!packages[String(amount)]){
-        estimate.textContent='Nhập mệnh giá để xem phí thẻ thực tế.';return;
+      if(!Number.isSafeInteger(amount)||(catalog[telco]||[]).indexOf(amount)===-1){
+        estimate.textContent='Chọn loại thẻ và mệnh giá để xem chiết khấu.';return;
       }
       estimate.textContent='Đang lấy phí từ Thẻ Siêu Rẻ…';
       fetch('/api/card-fees?telco='+encodeURIComponent(telco)+'&amount='+amount,{credentials:'same-origin'})
@@ -47,9 +64,10 @@
     };
     var timer;
     function scheduled(){clearTimeout(timer);timer=setTimeout(recalc,350);}
-    amountField.addEventListener('input',scheduled);
+    amountField.addEventListener('change',scheduled);
     if(currencyField)currencyField.addEventListener('change',scheduled);
-    telcoField.addEventListener('change',scheduled);
+    telcoField.addEventListener('change',function(){fillAmounts();recalc();});
+    fillAmounts();
     recalc();
   }
 })();
