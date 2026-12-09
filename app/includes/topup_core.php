@@ -203,6 +203,9 @@ function kp_tsr_label_names($node, $xp) {
     preg_match_all('/(?<![a-z])(viettel|vinaphone|mobifone|vietnamobile|garena|zing|vcoin|gate|funcard|gosu|sohacoin|appota|gomobi)(?![a-z])/i',$label,$matches);
     return array_values(array_unique(array_map('strtoupper',$matches[1])));
 }
+function kp_tsr_carrier_labels() {
+    return ['VIETTEL'=>'Viettel','VINAPHONE'=>'Vinaphone','MOBIFONE'=>'Mobifone','VIETNAMOBILE'=>'Vietnamobile','ZING'=>'Zing','GARENA'=>'Garena','VCOIN'=>'Vcoin','GATE'=>'Gate'];
+}
 function kp_tsr_parse_fees($body) {
     if (!class_exists('DOMDocument')) throw new RuntimeException('PHP DOM extension missing.');
     $dom=new DOMDocument();
@@ -238,7 +241,7 @@ function kp_tsr_parse_fees($body) {
         }
         if (count($names)!==1) continue;
         $name=$names[0];
-        if (!in_array($name,['VINAPHONE','GARENA','ZING','VCOIN','VIETTEL','MOBIFONE'],true)) continue;
+        if (!isset(kp_tsr_carrier_labels()[$name])) continue;
         $fees=[];
         for ($i=1;$i<count($header);$i++) {
             if (!preg_match('/^([0-9][0-9,. ]*)\s*(?:đ|₫|VND|VNĐ)?$/ui',$header[$i],$m)) continue;
@@ -255,9 +258,9 @@ function kp_tsr_parse_fees($body) {
     if (!$rows) throw new RuntimeException('No unambiguous carrier labels in TSR fee HTML.');
     return $rows;
 }
-function kp_topup_provider_fee($telco,$faceValue) {
+function kp_tsr_fee_catalog() {
     // New cache format invalidates the old parser's partial results.
-    $cache=kp_topup_root().'/tsr-fees-v2.json';
+    $cache=kp_topup_root().'/tsr-fees-v3.json';
     $saved=is_file($cache)?json_decode((string)@file_get_contents($cache),true):null;
     $now=time();
     $valid=is_array($saved)&&is_array($saved['rows']??null)&&is_int($saved['updated_at']??null)&&$saved['updated_at']<=$now;
@@ -281,10 +284,14 @@ function kp_topup_provider_fee($telco,$faceValue) {
             $data=$saved;
         }
     }
+    return $data;
+}
+function kp_topup_provider_fee($telco,$faceValue) {
+    $data=kp_tsr_fee_catalog();
     $fee=$data['rows'][$telco][$faceValue]??null;
     if (!is_numeric($fee)||(float)$fee<0||(float)$fee>=100) throw new OutOfBoundsException('No TSR quote for selected carrier and face value.');
     $basisPoints=(int)round((float)$fee*100);
-    return ['fee'=>$fee,'net'=>intdiv($faceValue*(10000-$basisPoints),10000),'updated_at'=>$data['updated_at'],'stale'=>$now-$data['updated_at']>=300];
+    return ['fee'=>$fee,'net'=>intdiv($faceValue*(10000-$basisPoints),10000),'updated_at'=>$data['updated_at'],'stale'=>time()-$data['updated_at']>=300];
 }
 function kp_topup_user() {
     $id = (int)($_SESSION['kp_user_id'] ?? 0);
