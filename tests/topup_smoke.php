@@ -56,4 +56,15 @@ check($posBank!==false&&$posCard!==false&&$posBank<$posCard,true,'bank first in 
 $posBank=strpos($overview,'href="/nap-ngan-hang"');
 $posCard=strpos($overview,'href="/nap-the"');
 check($posBank!==false&&$posCard!==false&&$posBank<$posCard,true,'bank first in topup overview cards');
+// TSR fixture: logo outside a nested table, decimal and non-breaking spaces.
+$fixture='<html><body><div class="fee-group"><img data-src="/img/viettel.png"><div><table><tr><th>Nhóm</th><th>10,000đ</th><th>100.000 VNĐ</th></tr><tr><td>Thành viên</td><td>23&nbsp;%</td><td>18,5 %</td></tr><tr><td>100 giao dịch/tháng</td><td>22 %</td><td>17 %</td></tr></table></div></div><div class="fee-group"><h3>Vina Phone</h3><table><tr><th>Nhóm</th><th>10,000đ</th></tr><tr><td>Thành viên</td><td>16 %</td></tr></table></div><div><img src="/img/vietnamobile.png"><table><tr><th>Nhóm</th><th>10,000đ</th></tr><tr><td>Thành viên</td><td>38 %</td></tr></table></div></body></html>';
+$tsr=kp_tsr_parse_fees($fixture);
+check($tsr['VIETTEL'][10000],23.0,'TSR nested logo');
+check($tsr['VIETTEL'][100000],18.5,'TSR decimal fee');
+check($tsr['VINAPHONE'][10000],16.0,'TSR heading carrier');
+check(isset($tsr['MOBIFONE']),false,'TSR unsupported carrier not misidentified');
+try {
+    kp_tsr_parse_fees('<table><tr><th>Nhóm</th><th>10,000đ</th></tr><tr><td>Thành viên</td><td>20 %</td></tr></table>');
+    fwrite(STDERR,"FAIL anonymous TSR table accepted\n");exit(1);
+} catch(RuntimeException $e) { echo "OK anonymous TSR table rejected\n"; }
 echo "PASS: topup smoke checks\n";
