@@ -29,7 +29,7 @@ function seed_row($table,array $values) {
     $pdo->prepare($sql)->execute(array_values($values));
 }
 foreach([101=>'routeplayer',202=>'otherplayer'] as $id=>$name) {
-    seed_row('team_user',['id'=>$id,'userid'=>$id+9000,'username'=>$name,'password'=>password_hash('FixturePass123',PASSWORD_DEFAULT),'email'=>$name.'@example.test','phone'=>'0900000000','regdate'=>'2026-01-01 00:00:00']);
+    seed_row('team_user',['id'=>$id,'userid'=>$id+9000,'username'=>$name,'password'=>password_hash('FixturePass123',PASSWORD_DEFAULT),'email'=>$id===202?'':$name.'@example.test','phone'=>'0900000000','regdate'=>'2026-01-01 00:00:00']);
     $character=$id===101?'FixtureHero':'OtherHero';
     $farmerInfo=implode(',',array_fill(0,117,'0')).','.($id===101?'777':'0').',50,0,0,0,3600000';
     seed_row('tob_char',['id'=>$id,'charname'=>$character,'userId'=>$id,'lastLv'=>50,'xp'=>1000,'gold'=>1200,'luong'=>100,'luonglock'=>200,'pInfo'=>$farmerInfo]);
