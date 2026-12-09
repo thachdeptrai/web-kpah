@@ -41,7 +41,7 @@ function kp_center_safe_path($path) {
     return is_string($path) && in_array($path, [
         '', '/thong-bao', '/lich-su-bao-mat', '/giftcode-cua-toi',
         '/theo-doi-don-nap', '/lich-su-nap', '/ho-so', '/nhan-vat',
-        '/diem-tich-luy', '/dien-dan'
+        '/diem-tich-luy', '/dien-dan', '/tin-tuc', '/tin-tuc#108-luong-son-bac'
     ], true);
 }
 function kp_admin_center_safe_path($path) {
@@ -71,6 +71,21 @@ function kp_center_notify($userId,$title,$body,$category='system',$path='') {
         $st=kp_db()->prepare(kp_center_sql('INSERT INTO kp_user_notifications (user_id,title,body,category,link_path) VALUES (?,?,?,?,?)'));
         return $st->execute([(int)$userId,$title,$body,$category,$path]);
     } catch (Throwable $e) { kp_log('notification recording unavailable',$e); return false; }
+}
+/** Broadcast to existing, unbanned game accounts using one atomic InnoDB insert.
+ * Each player receives a separate row with an independent unread flag.
+ */
+function kp_center_broadcast($pdo,string $title,string $body,string $path=''): int {
+    $title=trim($title);$body=trim($body);
+    if ($title==='' || $body==='' || !preg_match('//u',$title) || !preg_match('//u',$body)
+        || mb_strlen($title,'UTF-8')>120 || mb_strlen($body,'UTF-8')>500
+        || !kp_center_safe_path($path)) {
+        throw new InvalidArgumentException('Tiêu đề, nội dung hoặc liên kết thông báo không hợp lệ.');
+    }
+    $st=$pdo->prepare(kp_center_sql('INSERT INTO kp_user_notifications (user_id,title,body,category,link_path,is_read)
+        SELECT id,?,?,?, ?,0 FROM team_user WHERE id>0 AND ban=0'));
+    if (!$st->execute([$title,$body,'system',$path])) throw new RuntimeException('Không thể gửi thông báo.');
+    return (int)$st->rowCount();
 }
 function kp_center_notifications($pdo,$userId,$max=60) {
     $st=$pdo->prepare(kp_center_sql('SELECT id,title,body,category,link_path,is_read,created_at
