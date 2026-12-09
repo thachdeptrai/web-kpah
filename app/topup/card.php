@@ -11,6 +11,16 @@ if($cardLive){
  try{kp_vnd_bonus_percent();kp_vnd_balance((int)$user['id']);kp_vnd_require_tongnap(kp_db());}
  catch(Throwable $e){$cardLive=false;kp_log('card wallet initialization failed',$e);}
 }
+$catalog=[];
+try {
+    $feeData=kp_tsr_fee_catalog();
+    foreach(kp_tsr_carrier_labels() as $name=>$label) {
+        if (empty($feeData['rows'][$name])) continue;
+        $amounts=array_map('intval',array_keys($feeData['rows'][$name]));
+        sort($amounts,SORT_NUMERIC);
+        $catalog[$name]=$amounts;
+    }
+} catch(Throwable $e) { kp_log('TSR catalog unavailable',$e); }
 $rates = kp_topup_rates();
 $csrf = kp_csrf_token();
 $error = ''; $notice = ''; $createdId = '';
@@ -25,11 +35,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $amount = filter_var($_POST['amount'] ?? null, FILTER_VALIDATE_INT);
         $code = strtoupper(trim((string)($_POST['code'] ?? '')));
         $serial = strtoupper(trim((string)($_POST['serial'] ?? '')));
-        if (!in_array($telco,['VINAPHONE','GARENA','ZING','VCOIN','VIETTEL','MOBIFONE'],true)) {
+        if (!isset(kp_tsr_carrier_labels()[$telco])) {
             throw new RuntimeException('Loại thẻ không hỗ trợ.');
         }
         // Choice of game currency is done later when exchanging wallet VNĐ.
-        if ($amount === false || !array_key_exists((int)$amount,kp_card_packages())) throw new RuntimeException('Chỉ hỗ trợ 10k, 50k, 100k, 500k, 1.000k.');
+        if ($amount === false || $amount<5000 || $amount>10000000 || !in_array($amount,$catalog[$telco]??[],true)) throw new RuntimeException('Mệnh giá này chưa được Thẻ Siêu Rẻ hỗ trợ.');
         if (!preg_match('/^[A-Z0-9]{6,32}$/D',$code) || !preg_match('/^[A-Z0-9]{6,32}$/D',$serial)) {
             throw new RuntimeException('Mã thẻ hoặc serial không hợp lệ.');
         }
@@ -50,9 +60,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $createdId = kp_topup_new_id();
             $order = [
                 'id'=>$createdId,'user_id'=>(int)$user['id'],'username'=>(string)$user['username'],
-                'currency'=>$currency,'delivery_mode'=>'wallet','telco'=>$telco,'amount'=>(int)$amount,
+                'currency'=>$currency,'delivery_mode'=>'wallet','provider'=>'thesieure','telco'=>$telco,'amount'=>(int)$amount,
                 'discount_percent'=>$discountPercent,'net_amount'=>$netAmount,
-                'units'=>$units,'rate'=>(int)$rates[$currency],'pricing'=>'card_packages_v1',
+                'units'=>$units,'rate'=>(int)$rates[$currency],'pricing'=>'wallet_vnd',
                 'fingerprint'=>$fingerprint,'serial_end'=>substr($serial,-4),
                 'sealed_card'=>kp_topup_secretbox(json_encode(['code'=>$code,'serial'=>$serial]),$cfg['secret']),
                 'status'=>'submitting','created_at'=>time(),'updated_at'=>time()
@@ -97,20 +107,20 @@ kp_topup_page_start('Nạp thẻ cào','card',(string)$user['username']);
 <?php endif; ?>
 <section class="tp-section"><div class="tp-grid two">
 <div class="tp-panel"><div class="tp-panel-head"><div><span class="tp-eyebrow">THÔNG TIN THẺ</span><h2>Gửi thẻ cào</h2></div><span class="tp-chip"><?= $cardLive ? 'SẴN SÀNG NẠP' : 'CHƯA MỞ' ?></span></div>
-<form class="tp-form" id="card-topup-form" data-rate-luong="<?= (int)$rates['luong'] ?>" data-rate-luonglock="<?= (int)$rates['luonglock'] ?>" data-fee-endpoint="/api/card-fees" data-packages="1" method="post" autocomplete="off">
+<form class="tp-form" id="card-topup-form" data-rate-luong="<?= (int)$rates['luong'] ?>" data-rate-luonglock="<?= (int)$rates['luonglock'] ?>" data-fee-endpoint="/api/card-fees" data-card-catalog="<?= kp_e(json_encode($catalog)) ?>" method="post" autocomplete="off">
 <input type="hidden" name="csrf" value="<?= kp_e($csrf) ?>">
 <div class="tp-row">
-<label class="tp-field"><span>Loại thẻ</span><select class="tp-select" name="telco" required <?= !$cardLive?'disabled':'' ?>><option value="VINAPHONE">Vinaphone</option><option value="GARENA">Garena</option><option value="ZING">Zing</option><option value="VCOIN">Vcoin</option><option value="VIETTEL">Viettel</option><option value="MOBIFONE">Mobifone</option></select></label>
-<label class="tp-field"><span>Mệnh giá ghi trên thẻ (VNĐ)</span><input class="tp-input" name="amount" type="number" inputmode="numeric" min="10000" max="1000000" step="10000" placeholder="VD: 50000" required <?= !$cardLive?'disabled':'' ?>><small>Chỉ hỗ trợ 10k · 50k · 100k · 500k · 1.000k.</small></label>
+<label class="tp-field"><span>Loại thẻ</span><select class="tp-select" name="telco" required <?= !$catalog?'disabled':'' ?>><option value="">Chọn nhà mạng</option><?php foreach($catalog as $name=>$amounts): ?><option value="<?= kp_e($name) ?>"><?= kp_e(kp_tsr_carrier_labels()[$name]) ?></option><?php endforeach; ?></select></label>
+<label class="tp-field"><span>Mệnh giá ghi trên thẻ (VNĐ)</span><select class="tp-select" name="amount" required disabled><option value="">Chọn loại thẻ trước</option></select><small>Mệnh giá tự động đồng bộ từ Thẻ Siêu Rẻ.</small></label>
 </div>
 <div class="tp-row"><label class="tp-field"><span>Mã nạp thẻ</span><input class="tp-input" name="code" type="password" maxlength="32" minlength="6" spellcheck="false" autocomplete="off" placeholder="Mã PIN dưới lớp phủ" required <?= !$cardLive?'disabled':'' ?>></label><label class="tp-field"><span>Số serial</span><input class="tp-input" name="serial" type="text" maxlength="32" minlength="6" spellcheck="false" autocomplete="off" placeholder="Serial in trên thẻ" required <?= !$cardLive?'disabled':'' ?>></label></div>
 <p id="tp-estimate" class="tp-alert warning" aria-live="polite">Số VNĐ nhận được sẽ hiển thị sau khi trừ chiết khấu thẻ.</p>
 <label class="tp-check"><input type="checkbox" required <?= !$cardLive?'disabled':'' ?>><span>Tôi đã kiểm tra số serial, mã thẻ và mệnh giá. Mỗi thẻ chỉ được gửi một lần.</span></label>
-<button class="tp-button" type="submit" <?= !$cardLive?'disabled':'' ?>>Gửi thẻ để kiểm tra <span aria-hidden="true">↗</span></button>
+<button class="tp-button" type="submit" <?= (!$cardLive||!$catalog)?'disabled':'' ?>>Gửi thẻ để kiểm tra <span aria-hidden="true">↗</span></button>
 </form></div>
 <div>
-<div class="tp-panel"><span class="tp-eyebrow">TỶ LỆ HIỆN TẠI</span><h2>VNĐ về ví</h2><p class="tp-muted">Phí dự kiến lấy từ đối tác thẻ. Thẻ đã kiểm tra thành công cộng số VNĐ thực nhận sau phí, không cấp Lượng trực tiếp.</p><p class="tp-muted">Ví dụ: thẻ 10.000đ, phí 20% → cộng 8.000đ vào ví VNĐ. Thẻ ngân hàng có chương trình thưởng riêng.</p></div>
+<div class="tp-panel"><span class="tp-eyebrow">TỶ LỆ HIỆN TẠI</span><h2>VNĐ về ví</h2><p class="tp-muted">Phí dự kiến lấy từ Thẻ Siêu Rẻ (thesieure.com). Thẻ đã kiểm tra thành công cộng số VNĐ thực nhận sau phí, không cấp Lượng trực tiếp.</p><p class="tp-muted">Ví dụ: thẻ 10.000đ, phí 20% → cộng 8.000đ vào ví VNĐ. Thẻ ngân hàng có chương trình thưởng riêng.</p></div>
 <div class="tp-panel"><span class="tp-eyebrow">QUY TRÌNH</span><h2>3 bước nạp thẻ</h2><div class="tp-steps tp-steps--stack tp-mt-15"><div class="tp-step"><span class="tp-step-number">01</span><b>Gửi đúng thông tin thẻ</b><span>Chỉ gửi khi cổng thẻ đã mở.</span></div><div class="tp-step"><span class="tp-step-number">02</span><b>Đối tác xác minh</b><span>Chỉ thẻ hợp lệ mới được chấp nhận.</span></div><div class="tp-step"><span class="tp-step-number">03</span><b>Kiểm tra trạng thái</b><span>Chỉ khi trạng thái báo Đã cộng VNĐ thì tiền đã ghi vào ví.</span></div></div></div>
 </div></div></section>
-<script src="/assets/js/topup-forms.js?v=3" defer></script>
+<script src="/assets/js/topup-forms.js?v=4" defer></script>
 <?php kp_topup_page_end(); ?>
