@@ -66,8 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsS --retry 1 --retry-delay 1 --max-time 15 'https://thesieure.com/doithecao' -o /tmp/tsr-fee.html
-          php -r '$dom=new DOMDocument();@$dom->loadHTML(file_get_contents("/tmp/tsr-fee.html"),LIBXML_NONET);$xp=new DOMXPath($dom);foreach($xp->query("//table") as $t){if(strpos($t->textContent,"Thành viên")===false)continue;echo "TABLE ".substr(preg_replace("/\s+/"," ",$t->textContent),0,130)."\n";$n=$t;for($i=0;$i<4 && $n instanceof DOMElement;$i++,$n=$n->parentNode){echo "  ".$n->tagName." id=".$n->getAttribute("id")." class=".$n->getAttribute("class")."\n";foreach($xp->query(".//img",$n) as $img)echo "    img ".substr($img->getAttribute("alt")." ".$img->getAttribute("src")." ".$img->getAttribute("data-src"),0,180)."\n";if($xp->query(".//table",$n)->length>1)break;}}'
-          php -r 'define("KP_ROOT",getcwd());require "app/includes/topup_core.php";$rows=kp_tsr_parse_fees(file_get_contents("/tmp/tsr-fee.html"));foreach($rows as $name=>$fees)echo $name.": ".count($fees)." denominations\n";if(count($rows)<6)exit(1);'
+          php -r 'define("KP_ROOT",getcwd());require "app/includes/topup_core.php";$rows=kp_tsr_parse_fees(file_get_contents("/tmp/tsr-fee.html"));foreach($rows as $name=>$fees)echo $name.": ".count($fees)." denominations\n";if(array_diff(array_keys(kp_tsr_carrier_labels()),array_keys($rows)))exit(1);'
       - name: Test bank farmer reward allocation and idempotency
         run: php tests/bank_farmer_smoke.php
       - name: Verify admin guard, TOTP and dump protection
