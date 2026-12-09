@@ -63,6 +63,14 @@ check($tsr['VIETTEL'][10000],23.0,'TSR nested logo');
 check($tsr['VIETTEL'][100000],18.5,'TSR decimal fee');
 check($tsr['VINAPHONE'][10000],16.0,'TSR heading carrier');
 check(isset($tsr['MOBIFONE']),false,'TSR unsupported carrier not misidentified');
+check($tsr['VIETNAMOBILE'][10000],38.0,'TSR Vietnamobile distinct carrier');
+$gateFixture='<div><img alt="Gate" src="/img/gate.png"><table><tr><th>Nhóm</th><th>5,000đ</th><th>10,000,000đ</th></tr><tr><td>Thành viên</td><td>20 %</td><td>22 %</td></tr></table></div>';
+check(kp_tsr_parse_fees($gateFixture)['GATE'],[5000=>20.0,10000000=>22.0],'TSR catalog includes all valid wallet amounts');
+$signParams=['telco'=>'VIETTEL','code'=>'PIN123','serial'=>'SER123','request_id'=>'ORDER','partner_id'=>'PID','command'=>'charging','amount'=>20000];
+check(kp_tsr_request_sign($signParams,['partner_key'=>'KEY','sign_mode'=>'code_serial']),md5('KEYPIN123SER123'),'TSR code/serial signature');
+check(kp_tsr_request_sign($signParams,['partner_key'=>'KEY','sign_mode'=>'sorted_fields']),md5('KEYPIN123chargingPIDORDERSER123VIETTEL'),'TSR sorted-fields signature');
+try {kp_topup_provider_charge(['provider'=>'thecaosieutoc'],'TESTPIN','TESTSERIAL');fwrite(STDERR,"FAIL old provider sent to TSR\n");exit(1);}
+catch(RuntimeException $e) {echo "OK old provider cannot be sent to TSR\n";}
 try {
     kp_tsr_parse_fees('<table><tr><th>Nhóm</th><th>10,000đ</th></tr><tr><td>Thành viên</td><td>20 %</td></tr></table>');
     fwrite(STDERR,"FAIL anonymous TSR table accepted\n");exit(1);
