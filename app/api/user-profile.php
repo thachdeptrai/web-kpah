@@ -45,9 +45,17 @@ if (!kp_csrf_check($_POST['csrf'] ?? '')) kp_profile_reply(['ok'=>false,'message
 $action=(string)($_POST['action'] ?? 'update'); $userId=(int)$_SESSION['kp_user_id'];
 $email=strtolower(trim((string)($_POST['email'] ?? ''))); $oldCode=trim((string)($_POST['old_email_code'] ?? '')); $newCode=trim((string)($_POST['email_code'] ?? ''));
 try {
- $db=kp_db(); $st=$db->prepare('SELECT email,phone FROM team_user WHERE id = ? AND ban = 0 LIMIT 1'); $st->execute([$userId]); $current=$st->fetch();
+ $db=kp_db(); $st=$db->prepare('SELECT email,phone,password FROM team_user WHERE id = ? AND ban = 0 LIMIT 1'); $st->execute([$userId]); $current=$st->fetch();
  if (!$current) kp_profile_reply(['ok'=>false,'message'=>'Không tìm thấy tài khoản.'],404);
  $oldEmail=strtolower(trim((string)$current['email']));
+ $firstLink=!filter_var($oldEmail,FILTER_VALIDATE_EMAIL);
+ $currentHash=(string)$current['password'];
+ if ($firstLink && ($action==='send_email_code' || ($action==='update' && $email!==''))) {
+  list($allowed,$retry)=kp_rate_limit('profile_first_link_password',$userId,10,600,true);
+  if (!$allowed) kp_profile_reply(['ok'=>false,'message'=>'Bạn thử xác minh quá nhiều lần. Hãy thử lại sau ít phút.'],429);
+  $password=$_POST['link_current_password']??'';
+  if (!is_string($password)||$password===''||strlen($password)>128||!kp_verify_account_password($password,$currentHash)) kp_profile_reply(['ok'=>false,'message'=>'Mật khẩu hiện tại không đúng.'],422);
+ }
  if ($action==='send_old_email_code') {
   if ($oldEmail==='' || !filter_var($oldEmail,FILTER_VALIDATE_EMAIL)) kp_profile_reply(['ok'=>false,'message'=>'Tài khoản chưa có email hiện tại hợp lệ. Hãy liên hệ quản trị viên.'],422);
   list($allowed,$retry)=kp_rate_limit('profile_old_email_code',$userId.'|'.kp_client_ip(),3,600,true);
@@ -56,16 +64,17 @@ try {
   $oldPlain = "Mã xác minh để thay đổi email tài khoản KPAH: ".$code."\nMã có hiệu lực trong ".(int)ceil($ttl/60)." phút.\nChỉ nhập mã này trên website chính thức. Nếu bạn không yêu cầu thay đổi email, hãy đổi mật khẩu và liên hệ quản trị viên.\nCộng đồng KPAH: https://zalo.me/g/zmyedl5en7sldmd9el1z";
   kp_send_mail_smtp($oldEmail,'Xác minh bảo mật tài khoản KPAH',$oldPlain,kp_profile_email_html('Xác minh thay đổi email','Bạn hoặc ai đó vừa yêu cầu thay đổi email tài khoản KPAH. Dùng mã này để xác minh email hiện tại.',$code,(int)ceil($ttl/60)));
   $_SESSION['kp_profile_old_email_hash']=hash('sha256',$code); $_SESSION['kp_profile_old_email_expiry']=time()+$ttl; $_SESSION['kp_profile_old_email_target']=$oldEmail; $_SESSION['kp_profile_old_email_user']=$userId;
-  unset($_SESSION['kp_profile_old_email_verified_email'],$_SESSION['kp_profile_old_email_verified_expiry'],$_SESSION['kp_profile_email_hash'],$_SESSION['kp_profile_email_expiry'],$_SESSION['kp_profile_email_target'],$_SESSION['kp_profile_email_user']);
+  unset($_SESSION['kp_profile_old_email_verified_user'],$_SESSION['kp_profile_old_email_verified_email'],$_SESSION['kp_profile_old_email_verified_expiry'],$_SESSION['kp_profile_email_hash'],$_SESSION['kp_profile_email_expiry'],$_SESSION['kp_profile_email_target'],$_SESSION['kp_profile_email_user']);
   kp_profile_reply(['ok'=>true,'message'=>'Đã gửi mã đến Gmail đang liên kết. Nhập mã này rồi mới được yêu cầu mã Gmail mới.']);
  }
  if ($action==='send_email_code') {
-  $firstLink = $oldEmail==='';
   if (!$email || strlen($email)>254 || !filter_var($email,FILTER_VALIDATE_EMAIL)) kp_profile_reply(['ok'=>false,'message'=>'Hãy nhập email mới hợp lệ.'],422);
   if ($oldEmail===$email) kp_profile_reply(['ok'=>false,'message'=>'Email mới phải khác email đang liên kết.'],422);
   $dupe=$db->prepare('SELECT 1 FROM team_user WHERE LOWER(TRIM(email)) = ? AND id <> ? LIMIT 1'); $dupe->execute([$email,$userId]);
   if ($dupe->fetchColumn()) kp_profile_reply(['ok'=>false,'message'=>'Email này đã được tài khoản khác sử dụng.'],409);
   if (!$firstLink) {
+  $alreadyVerified=(int)($_SESSION['kp_profile_old_email_verified_user']??0)===$userId && time()<=(int)($_SESSION['kp_profile_old_email_verified_expiry']??0) && hash_equals((string)($_SESSION['kp_profile_old_email_verified_email']??''),$oldEmail);
+  if (!$alreadyVerified) {
   list($verifyAllowed,$verifyRetry)=kp_rate_limit('profile_old_email_verify',$userId.'|'.kp_client_ip(),8,600,true);
   if (!$verifyAllowed) kp_profile_reply(['ok'=>false,'message'=>'Bạn nhập mã Gmail cũ quá nhiều lần. Hãy thử lại sau ít phút.'],429);
   if (!kp_profile_code_valid('kp_profile_old_email',$oldCode,$userId,$oldEmail)) kp_profile_reply(['ok'=>false,'message'=>'Mã Gmail hiện tại không đúng hoặc đã hết hạn. Hãy gửi lại mã Gmail cũ.'],422);
@@ -73,11 +82,14 @@ try {
   if ($oldEmail===$email) kp_profile_reply(['ok'=>false,'message'=>'Gmail mới phải khác Gmail đang liên kết.'],422);
   $dupe=$db->prepare('SELECT 1 FROM team_user WHERE LOWER(TRIM(email)) = ? AND id <> ? LIMIT 1'); $dupe->execute([$email,$userId]);
   if ($dupe->fetchColumn()) kp_profile_reply(['ok'=>false,'message'=>'Email này đã được tài khoản khác sử dụng.'],409);
-  $_SESSION['kp_profile_old_email_verified_email']=$oldEmail; $_SESSION['kp_profile_old_email_verified_expiry']=time()+600;
+  $_SESSION['kp_profile_old_email_verified_email']=$oldEmail; $_SESSION['kp_profile_old_email_verified_expiry']=time()+600; $_SESSION['kp_profile_old_email_verified_user']=$userId;
   unset($_SESSION['kp_profile_old_email_hash'],$_SESSION['kp_profile_old_email_expiry'],$_SESSION['kp_profile_old_email_target'],$_SESSION['kp_profile_old_email_user']);
+  }
   }
   list($allowed,$retry)=kp_rate_limit('profile_email_code',$userId.'|'.kp_client_ip(),4,600,true);
   if (!$allowed) kp_profile_reply(['ok'=>false,'message'=>'Bạn yêu cầu mã Gmail mới quá nhiều lần. Hãy thử lại sau ít phút.'],429);
+  list($recipientAllowed,$retry)=kp_rate_limit('profile_email_recipient',hash('sha256',$email),4,600,true);
+  if (!$recipientAllowed) kp_profile_reply(['ok'=>false,'message'=>'Email này đã nhận quá nhiều mã. Hãy thử lại sau ít phút.'],429);
   $code=(string)random_int(100000,999999); $ttl=max(60,(int)kp_config('registration.email_code_ttl',600));
   $newPlain = "Mã xác minh để liên kết Gmail mới với tài khoản KPAH: ".$code."\nMã có hiệu lực trong ".(int)ceil($ttl/60)." phút.\nChỉ nhập mã này trên website chính thức. Nếu bạn không yêu cầu thay đổi email, hãy bỏ qua thư này.\nCộng đồng KPAH: https://zalo.me/g/zmyedl5en7sldmd9el1z";
   kp_send_mail_smtp($email,'Mã xác minh thay đổi email KPAH',$newPlain,kp_profile_email_html('Xác minh email mới','Bạn vừa yêu cầu liên kết địa chỉ email mới với tài khoản KPAH. Nhập mã bên dưới để tiếp tục.',$code,(int)ceil($ttl/60)));
@@ -88,17 +100,41 @@ try {
  $phone=trim((string)($_POST['phone'] ?? ''));
  if ($email!=='' && (!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>254)) kp_profile_reply(['ok'=>false,'message'=>'Địa chỉ email không hợp lệ.'],422);
  if ($phone!=='' && !preg_match('/^(?:\+84|0)(?:3|5|7|8|9)\d{8}$/',$phone)) kp_profile_reply(['ok'=>false,'message'=>'Số điện thoại chưa đúng định dạng. Dùng 0xxxxxxxxx hoặc +84xxxxxxxxx.'],422);
+ if ($firstLink && $email==='') $email=$oldEmail; // Preserve legacy unlinked placeholder when editing phone only.
  if ($email!==$oldEmail) {
   if ($email==='') kp_profile_reply(['ok'=>false,'message'=>'Không thể gỡ email đã liên kết bằng thao tác này.'],422);
-  $verifiedOld=isset($_SESSION['kp_profile_old_email_verified_email'],$_SESSION['kp_profile_old_email_verified_expiry']) && time()<=(int)$_SESSION['kp_profile_old_email_verified_expiry'] && hash_equals((string)$_SESSION['kp_profile_old_email_verified_email'],$oldEmail);
-  if ($oldEmail!=='' && !$verifiedOld) kp_profile_reply(['ok'=>false,'message'=>'Bạn phải xác minh mã gửi đến Gmail hiện tại trước khi đổi email.'],403);
-  if (!kp_profile_code_valid('kp_profile_email',$newCode,$userId,$email)) kp_profile_reply(['ok'=>false,'message'=>'Gmail mới chưa được xác minh hoặc mã đã hết hạn. Hãy xác minh cả Gmail cũ và Gmail mới.'],422);
+  $verifiedOld=(int)($_SESSION['kp_profile_old_email_verified_user']??0)===$userId && isset($_SESSION['kp_profile_old_email_verified_email'],$_SESSION['kp_profile_old_email_verified_expiry']) && time()<=(int)$_SESSION['kp_profile_old_email_verified_expiry'] && hash_equals((string)$_SESSION['kp_profile_old_email_verified_email'],$oldEmail);
+  if (!$firstLink && !$verifiedOld) kp_profile_reply(['ok'=>false,'message'=>'Bạn phải xác minh mã gửi đến Gmail hiện tại trước khi đổi email.'],403);
+  list($allowed,$retry)=kp_rate_limit('profile_email_verify',$userId,8,600,true);
+  if (!$allowed) kp_profile_reply(['ok'=>false,'message'=>'Bạn nhập mã quá nhiều lần. Hãy thử lại sau ít phút.'],429);
+  if (!kp_profile_code_valid('kp_profile_email',$newCode,$userId,$email)) kp_profile_reply(['ok'=>false,'message'=>'Mã xác minh email không đúng hoặc đã hết hạn.'],422);
   $dupe=$db->prepare('SELECT 1 FROM team_user WHERE LOWER(TRIM(email)) = ? AND id <> ? LIMIT 1'); $dupe->execute([$email,$userId]);
   if ($dupe->fetchColumn()) kp_profile_reply(['ok'=>false,'message'=>'Email này đã được tài khoản khác sử dụng.'],409);
  }
  $oldPhone=(string)($current['phone']??'');
- $up=$db->prepare('UPDATE team_user SET email = ?, phone = ? WHERE id = ? AND ban = 0'); $up->execute([$email,$phone,$userId]);
- if ($email!==$oldEmail) unset($_SESSION['kp_profile_old_email_verified_email'],$_SESSION['kp_profile_old_email_verified_expiry'],$_SESSION['kp_profile_email_hash'],$_SESSION['kp_profile_email_expiry'],$_SESSION['kp_profile_email_target'],$_SESSION['kp_profile_email_user']);
+ // Serialize email changes with web registration; do not overwrite stale account data.
+ $changed=$email!==$oldEmail;
+ if ($changed) {
+  $lock=$db->prepare('SELECT GET_LOCK(?,5)');$lock->execute(['kpah_reg_userid']);
+  if ((int)$lock->fetchColumn()!==1) kp_profile_reply(['ok'=>false,'message'=>'Hệ thống đang bận. Hãy thử lại.'],503);
+  $writeStatus='ok';
+  try {
+   $dupe=$db->prepare('SELECT 1 FROM team_user WHERE LOWER(TRIM(email)) = ? AND id <> ? LIMIT 1');
+   $dupe->execute([$email,$userId]);
+   if ($dupe->fetchColumn()) $writeStatus='duplicate';
+   else {
+    $up=$db->prepare('UPDATE team_user SET email = ?, phone = ? WHERE id = ? AND ban = 0 AND email <=> ? AND password = ?');
+    $up->execute([$email,$phone,$userId,$current['email'],$currentHash]);
+    if ($up->rowCount()!==1) $writeStatus='stale';
+   }
+  } finally {
+   $release=$db->prepare('SELECT RELEASE_LOCK(?)');$release->execute(['kpah_reg_userid']);
+  }
+  if ($writeStatus!=='ok') kp_profile_reply(['ok'=>false,'message'=>$writeStatus==='duplicate'?'Email này đã được tài khoản khác sử dụng.':'Tài khoản vừa thay đổi. Vui lòng tải lại trang.'],409);
+ } else {
+  $up=$db->prepare('UPDATE team_user SET phone = ? WHERE id = ? AND ban = 0');$up->execute([$phone,$userId]);
+ }
+ if ($email!==$oldEmail) unset($_SESSION['kp_profile_old_email_verified_user'],$_SESSION['kp_profile_old_email_verified_email'],$_SESSION['kp_profile_old_email_verified_expiry'],$_SESSION['kp_profile_email_hash'],$_SESSION['kp_profile_email_expiry'],$_SESSION['kp_profile_email_target'],$_SESSION['kp_profile_email_user']);
  if($email!==$oldEmail||$phone!==$oldPhone)kp_center_notify($userId,'Hồ sơ tài khoản đã thay đổi',
     ($email!==$oldEmail?'Email liên kết đã được cập nhật. ':'').($phone!==$oldPhone?'Số điện thoại đã được cập nhật.':''),
     'security','/ho-so');
