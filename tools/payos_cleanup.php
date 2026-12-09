@@ -3,6 +3,9 @@
 if(PHP_SAPI!=='cli'){http_response_code(403);exit;}
 require dirname(__DIR__).'/app/includes/bootstrap.php';
 require_once dirname(__DIR__).'/app/includes/bank_payos.php';
+require_once dirname(__DIR__).'/app/includes/user_center.php';
+// Prune expired website security history even when payOS is disabled.
+kp_center_maybe_prune_security(kp_db());
 // Keep card settlement automatic even if payOS is not configured.
 try{
  $cardChecked=kp_topup_auto_recheck_cards(null,2);
