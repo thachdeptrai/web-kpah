@@ -7,6 +7,7 @@ $user = kp_topup_user();
 $cfg = kp_topup_cfg();
 // Cards now top up the site's VNĐ wallet; no game queue required.
 $cardLive = $cfg['card_ready'];
+if (!$cardLive) kp_log('card gateway not ready: missing Merchant credentials or required PHP extensions');
 if($cardLive){
  try{kp_vnd_bonus_percent();kp_vnd_balance((int)$user['id']);kp_vnd_require_tongnap(kp_db());}
  catch(Throwable $e){$cardLive=false;kp_log('card wallet initialization failed',$e);}
@@ -21,6 +22,7 @@ try {
         $catalog[$name]=$amounts;
     }
 } catch(Throwable $e) { kp_log('TSR catalog unavailable',$e); }
+if (!$catalog) $cardLive=false;
 $rates = kp_topup_rates();
 $csrf = kp_csrf_token();
 $error = ''; $notice = ''; $createdId = '';
@@ -44,6 +46,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             throw new RuntimeException('Mã thẻ hoặc serial không hợp lệ.');
         }
         $quote = kp_topup_provider_fee($telco,(int)$amount);
+        if ($quote['stale']) throw new RuntimeException('Bảng phí đang cập nhật, chưa thể gửi thẻ. Vui lòng thử lại sau.');
         $netAmount = $quote['net'];
         $discountPercent = $quote['fee'];
         $units = 0; // Only assign after provider check confirms the actual merchant payout.
@@ -84,7 +87,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $old['updated_at'] = time();
                 kp_topup_write_file($path,$old);
             });
-            if ((int)($response['status'] ?? 99) === 1) {
+            $requestStatus=(int)($response['status']??99);
+            if (in_array($requestStatus,[100,101,102,103,104],true)) {
+                kp_log('TSR charging request error '.$requestStatus);
+                // Request failure is not proof that the card is invalid; keep for reconciliation.
+            }
+            if (in_array($requestStatus,[1,2,3],true)) {
                 try { kp_topup_reconcile($createdId); }
                 catch (Throwable $e) { kp_log('instant card confirmation pending reconciliation',$e); }
             }
@@ -119,7 +127,7 @@ kp_topup_page_start('Nạp thẻ cào','card',(string)$user['username']);
 <button class="tp-button" type="submit" <?= (!$cardLive||!$catalog)?'disabled':'' ?>>Gửi thẻ để kiểm tra <span aria-hidden="true">↗</span></button>
 </form></div>
 <div>
-<div class="tp-panel"><span class="tp-eyebrow">TỶ LỆ HIỆN TẠI</span><h2>VNĐ về ví</h2><p class="tp-muted">Phí dự kiến lấy từ Thẻ Siêu Rẻ (thesieure.com). Thẻ đã kiểm tra thành công cộng số VNĐ thực nhận sau phí, không cấp Lượng trực tiếp.</p><p class="tp-muted">Ví dụ: thẻ 10.000đ, phí 20% → cộng 8.000đ vào ví VNĐ. Thẻ ngân hàng có chương trình thưởng riêng.</p></div>
+<div class="tp-panel"><span class="tp-eyebrow">TỶ LỆ HIỆN TẠI</span><h2>VNĐ về ví</h2><p class="tp-muted">Phí dự kiến lấy từ API Merchant Thẻ Siêu Rẻ (thesieure.com). Thẻ đã kiểm tra thành công cộng số VNĐ thực nhận sau phí, không cấp Lượng trực tiếp.</p><p class="tp-muted">Ví dụ: thẻ 10.000đ, phí 20% → cộng 8.000đ vào ví VNĐ. Thẻ ngân hàng có chương trình thưởng riêng.</p></div>
 <div class="tp-panel"><span class="tp-eyebrow">QUY TRÌNH</span><h2>3 bước nạp thẻ</h2><div class="tp-steps tp-steps--stack tp-mt-15"><div class="tp-step"><span class="tp-step-number">01</span><b>Gửi đúng thông tin thẻ</b><span>Chỉ gửi khi cổng thẻ đã mở.</span></div><div class="tp-step"><span class="tp-step-number">02</span><b>Đối tác xác minh</b><span>Chỉ thẻ hợp lệ mới được chấp nhận.</span></div><div class="tp-step"><span class="tp-step-number">03</span><b>Kiểm tra trạng thái</b><span>Chỉ khi trạng thái báo Đã cộng VNĐ thì tiền đã ghi vào ví.</span></div></div></div>
 </div></div></section>
 <script src="/assets/js/topup-forms.js?v=4" defer></script>
