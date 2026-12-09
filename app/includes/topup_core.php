@@ -203,11 +203,11 @@ function kp_tsr_label_names($node, $xp) {
     $label=preg_replace('/vina[\s_-]+phone/i','vinaphone',$label);
     $label=preg_replace('/mobi[\s_-]+fone/i','mobifone',$label);
     $label=preg_replace('/viet[\s_-]+tel/i','viettel',$label);
-    preg_match_all('/(?<![a-z])(viettel|vinaphone|mobifone|vietnamobile|garena|zing|vcoin|gate|funcard|gosu|sohacoin|appota|gomobi)(?![a-z])/i',$label,$matches);
-    return array_values(array_unique(array_map('strtoupper',$matches[1])));
+    preg_match_all('/(?<![a-z])(viettel|vinaphone|mobifone|vietnamobile|vnmobi|garena|zing|vcoin|scoin|gate|funcard|gosu|sohacoin|appota|gomobi)(?![a-z])/i',$label,$matches);
+    return array_values(array_unique(array_map(function($name){$name=strtoupper($name);return $name==='VIETNAMOBILE'?'VNMOBI':$name;},$matches[1])));
 }
 function kp_tsr_carrier_labels() {
-    return ['VIETTEL'=>'Viettel','VINAPHONE'=>'Vinaphone','MOBIFONE'=>'Mobifone','VIETNAMOBILE'=>'Vietnamobile','ZING'=>'Zing','GARENA'=>'Garena','VCOIN'=>'Vcoin','GATE'=>'Gate'];
+    return ['VIETTEL'=>'Viettel','VINAPHONE'=>'Vinaphone','MOBIFONE'=>'Mobifone','VNMOBI'=>'Vietnamobile','ZING'=>'Zing','GARENA'=>'Garena','VCOIN'=>'Vcoin','SCOIN'=>'Scoin'];
 }
 function kp_tsr_parse_fees($body) {
     if (!class_exists('DOMDocument')) throw new RuntimeException('PHP DOM extension missing.');
@@ -263,7 +263,7 @@ function kp_tsr_parse_fees($body) {
 }
 function kp_tsr_fee_catalog() {
     // New cache format invalidates the old parser's partial results.
-    $cache=kp_topup_root().'/tsr-fees-v3.json';
+    $cache=kp_topup_root().'/tsr-fees-v4.json';
     $saved=is_file($cache)?json_decode((string)@file_get_contents($cache),true):null;
     $now=time();
     $valid=is_array($saved)&&is_array($saved['rows']??null)&&is_int($saved['updated_at']??null)&&$saved['updated_at']<=$now;
