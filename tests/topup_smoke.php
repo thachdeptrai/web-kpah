@@ -67,8 +67,17 @@ check($tsr['VNMOBI'][10000],38.0,'TSR Vietnamobile distinct carrier');
 $scoinFixture='<div><img alt="Scoin" src="/img/scoin.png"><table><tr><th>Nhóm</th><th>5,000đ</th><th>10,000,000đ</th></tr><tr><td>Thành viên</td><td>20 %</td><td>22 %</td></tr></table></div>';
 check(kp_tsr_parse_fees($scoinFixture)['SCOIN'],[5000=>20.0,10000000=>22.0],'TSR catalog includes all valid wallet amounts');
 $signParams=['telco'=>'VIETTEL','code'=>'PIN123','serial'=>'SER123','request_id'=>'ORDER','partner_id'=>'PID','command'=>'charging','amount'=>20000];
-check(kp_tsr_request_sign($signParams,['partner_key'=>'KEY','sign_mode'=>'code_serial']),md5('KEYPIN123SER123'),'TSR code/serial signature');
-check(kp_tsr_request_sign($signParams,['partner_key'=>'KEY','sign_mode'=>'sorted_fields']),md5('KEYPIN123chargingPIDORDERSER123VIETTEL'),'TSR sorted-fields signature');
+check(kp_tsr_request_sign($signParams,['partner_key'=>'KEY']),md5('KEYPIN123chargingPIDORDERSER123VIETTEL'),'TSR documented charging signature');
+check(kp_tsr_request_sign(['command'=>'check','partner_id'=>'PID','request_id'=>'ORDER'],['partner_key'=>'KEY']),md5('KEYcheckPIDORDER'),'TSR documented check signature without PIN');
+$merchantFees=kp_tsr_parse_merchant_fees(json_encode([
+    ['telco'=>'VIETTEL','value'=>'20000','fees'=>'19.5','penalty'=>50],
+    ['telco'=>'SCOIN','value'=>5000000,'fees'=>27],
+    ['telco'=>'UNKNOWN','value'=>10000,'fees'=>5],
+    ['telco'=>'GARENA','value'=>5000,'fees'=>100]
+]));
+check($merchantFees,['VIETTEL'=>[20000=>19.5],'SCOIN'=>[5000000=>27.0]],'TSR merchant fees validate carrier value and rate');
+try {kp_tsr_parse_merchant_fees('{"status":102,"message":"error"}');fwrite(STDERR,"FAIL merchant error accepted\n");exit(1);}
+catch(RuntimeException $e) {echo "OK merchant error rejected\n";}
 try {kp_topup_provider_charge(['provider'=>'thecaosieutoc'],'TESTPIN','TESTSERIAL');fwrite(STDERR,"FAIL old provider sent to TSR\n");exit(1);}
 catch(RuntimeException $e) {echo "OK old provider cannot be sent to TSR\n";}
 try {
