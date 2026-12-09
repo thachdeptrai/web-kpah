@@ -22,6 +22,10 @@ function auth_source($path) {
 }
 $login = auth_source('app/pages/login.php');
 auth_test(strpos($login, 'FROM team_user WHERE username = ? AND ban = 0 LIMIT 1') !== false, 'banned accounts rejected at login query');
+auth_test(strpos($login,'LOWER(TRIM(email)) = ? LIMIT 2')!==false,'email login normalizes and detects duplicates');
+auth_test(strpos($login,"count(\$matches)===1 && (int)\$matches[0]['ban']===0")!==false,'email login rejects ambiguous or banned accounts');
+auth_test(strpos($login,"kp_rate_limit('user_login_account',")!==false && strpos($login,"kp_rate_limit('user_login_account_ip',")!==false,'email and username share account attempt limits');
+auth_test(strpos($login,'maxlength="254" placeholder="Tên đăng nhập hoặc email"')!==false,'login input accepts full email addresses');
 $profile = auth_source('app/api/user-profile.php');
 auth_test(strpos($profile, 'FROM team_user WHERE id = ? AND ban = 0 LIMIT 1') !== false, 'profile reads require active account');
 auth_test(strpos($profile, 'UPDATE team_user SET email = ?, phone = ? WHERE id = ? AND ban = 0') !== false, 'profile writes require active account');
