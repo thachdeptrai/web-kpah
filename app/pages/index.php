@@ -13,6 +13,7 @@ try{
     try{$heroes=array_slice(kp_rankings_fetch('strength'),0,5);}catch(Throwable $e){$metric='Cấp độ';$heroes=array_slice(kp_rankings_fetch('level'),0,5);}
 }catch(Throwable $e){kp_log('không tải được dữ liệu động trang chủ',$e);}
 $events = [
+    ['/tin-tuc#108-luong-son-bac', 'Truy bắt 108 Lương Sơn Bạc', '19h Chủ nhật · 108 boss · Lượng, Xu và Ấn Hắc Thị', 'EV'],
     ['/tin-tuc', 'Tin tức & thông báo', 'Bản tải, giftcode và kênh thông báo', '01'],
     ['/tai-game', 'Tải game', 'Android, Windows, Java và iOS', '02'],
     ['/giftcode', $codes ? count($codes).' giftcode công khai' : 'Danh sách giftcode', 'Xem phần thưởng và sao chép mã', '03'],
