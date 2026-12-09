@@ -6,7 +6,7 @@ $csrf=kp_csrf_token();
 $username=(string)$user['username'];
 $email=trim((string)($user['email']??''));
 $phone=trim((string)($user['phone']??''));
-$hasEmail=$email!=='' && filter_var($email,FILTER_VALIDATE_EMAIL);
+$hasEmail=$email!=='' && filter_var($email,FILTER_VALIDATE_EMAIL)!==false;
 $initial=function_exists('mb_substr')?mb_strtoupper(mb_substr($username,0,1,'UTF-8'),'UTF-8'):strtoupper(substr($username,0,1));
 $appName=(string)kp_config('app.name','KPAH');
 $registeredAt='';
@@ -49,11 +49,16 @@ kp_player_head('Hồ sơ & bảo mật','profile',$user);
                     <span class="identity-tag">TÀI KHOẢN</span>
                 </div>
 
-                <form id="profile-form" data-endpoint="/api/user-profile">
+                <form id="profile-form" data-endpoint="/api/user-profile" data-first-link="<?= $hasEmail?'0':'1' ?>">
                     <input type="hidden" name="csrf" value="<?= kp_e($csrf) ?>">
+                    <div id="email-link" class="profile-email-link">
+                    <?php if (!$hasEmail): ?>
+                    <div class="email-link-callout"><strong>Liên kết email</strong><p>Tài khoản chưa liên kết email. Xác minh email của bạn để có thể khôi phục mật khẩu khi cần.</p></div>
+                    <div class="profile-field"><label for="link_current_password">Mật khẩu hiện tại</label><input id="link_current_password" name="link_current_password" type="password" maxlength="128" autocomplete="current-password" placeholder="Nhập mật khẩu để xác nhận chủ tài khoản"></div>
+                    <?php endif; ?>
                     <div class="profile-field">
                         <label for="email">Email <?= $hasEmail ? 'muốn thay đổi' : 'liên kết' ?></label>
-                        <input id="email" name="email" type="email" maxlength="254" autocomplete="email" <?= $hasEmail ? 'required' : 'aria-describedby="email-help"' ?> value="<?= kp_e($email) ?>" placeholder="<?= $hasEmail ? 'name@example.com' : 'Chưa có email' ?>">
+                        <input id="email" name="email" type="email" maxlength="254" autocomplete="email" <?= $hasEmail ? 'required' : 'aria-describedby="email-help"' ?> value="<?= kp_e($hasEmail?$email:'') ?>" placeholder="name@example.com">
                         <p class="field-note" id="email-help"><?= $hasEmail ? 'Khi đổi email, cần xác minh địa chỉ hiện tại và địa chỉ mới.' : 'Nhập email muốn liên kết, nhận mã xác minh gửi đến email đó rồi lưu.' ?></p>
                         
                     </div>
@@ -78,6 +83,7 @@ kp_player_head('Hồ sơ & bảo mật','profile',$user);
                     <button type="button" id="send-old-code" hidden>Gửi mã</button>
                     <div class="profile-field"><label for="email_code">Mã xác minh email lần đầu</label><div class="input-with-action"><input id="email_code" name="email_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="Nhập mã 6 chữ số"><button type="button" id="send-code">Gửi mã email</button></div></div>
                     <?php endif; ?>
+                    </div>
                     <div class="profile-field">
                         <label for="phone">Số điện thoại</label>
                         <input id="phone" name="phone" type="tel" maxlength="16" autocomplete="tel" placeholder="0xxxxxxxxx hoặc +84xxxxxxxxx" value="<?= kp_e($phone) ?>">
@@ -85,7 +91,7 @@ kp_player_head('Hồ sơ & bảo mật','profile',$user);
                     <div class="form-feedback" id="profile-feedback" role="status" aria-live="polite"></div>
                     <div class="profile-form-footer">
                         <span class="form-lock"><span aria-hidden="true">◇</span> <?= $hasEmail ? 'Đổi email phải xác minh hai địa chỉ' : 'Liên kết email lần đầu cần mã xác minh' ?></span>
-                        <button type="submit" class="save-button"><span>Lưu thay đổi</span><span aria-hidden="true">↗</span></button>
+                        <button type="submit" class="save-button"><span><?= $hasEmail?'Lưu thay đổi':'Liên kết email / Lưu hồ sơ' ?></span><span aria-hidden="true">↗</span></button>
                     </div>
                 </form>
             </section>
@@ -109,7 +115,7 @@ kp_player_head('Hồ sơ & bảo mật','profile',$user);
                 </div>
                 <div class="security-row">
                     <span><i class="<?= $hasEmail ? 'verified' : 'pending' ?>"></i> Email liên kết</span>
-                    <b><?= $hasEmail ? 'Đã liên kết' : 'Chưa liên kết' ?></b>
+                    <?php if($hasEmail): ?><b>Đã liên kết</b><?php else: ?><a class="email-link-action" href="#email-link">Liên kết ngay ↗</a><?php endif; ?>
                 </div>
 
                 <div class="password-change">
