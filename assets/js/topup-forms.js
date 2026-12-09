@@ -27,6 +27,7 @@
     var amountField = card.querySelector('[name=amount]');
     var currencyField = card.querySelector('[name=currency]');
     var telcoField=card.querySelector('[name=telco]');
+    // The provider catalog is authoritative for supported wallet denominations.
     var catalog={};
     try{catalog=JSON.parse(card.getAttribute('data-card-catalog')||'{}');}catch(e){}
     function fillAmounts(){
@@ -50,7 +51,7 @@
       var amount=Number(amountField.value);
       var telco=telcoField.value;
       var current=++tick;
-      if(!Number.isSafeInteger(amount)||(catalog[telco]||[]).indexOf(amount)===-1){
+      if(!telco||!Number.isSafeInteger(amount)||(catalog[telco]||[]).indexOf(amount)===-1){
         estimate.textContent='Chọn loại thẻ và mệnh giá để xem chiết khấu.';return;
       }
       estimate.textContent='Đang lấy phí từ Thẻ Siêu Rẻ…';
