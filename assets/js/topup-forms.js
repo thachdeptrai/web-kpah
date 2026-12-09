@@ -36,13 +36,13 @@
       if(!Number.isSafeInteger(amount)||!packages[String(amount)]){
         estimate.textContent='Nhập mệnh giá để xem phí thẻ thực tế.';return;
       }
-      estimate.textContent='Đang lấy phí từ TheCaoSieuToc…';
+      estimate.textContent='Đang lấy phí từ Thẻ Siêu Rẻ…';
       fetch('/api/card-fees?telco='+encodeURIComponent(telco)+'&amount='+amount,{credentials:'same-origin'})
         .then(function(r){return r.json();})
         .then(function(quote){
           if(current!==tick)return;
-          if(!quote.ok||!Number.isSafeInteger(Number(quote.net))){estimate.textContent='Chưa có báo giá cho loại thẻ này.';return;}
-          estimate.textContent='Chiết khấu đối tác: '+quote.fee+'% · Ví VNĐ nhận dự kiến: '+Number(quote.net).toLocaleString('vi-VN')+'đ. Số thực nhận cuối cùng do đối tác xác nhận.';
+          if(!quote.ok||!Number.isSafeInteger(Number(quote.net))){estimate.textContent=quote.message||'Chưa có báo giá cho loại thẻ này.';return;}
+          estimate.textContent='Chiết khấu Thẻ Siêu Rẻ: '+quote.fee+'% · Ví VNĐ nhận dự kiến: '+Number(quote.net).toLocaleString('vi-VN')+'đ. '+(quote.stale?'Bảng phí lưu gần nhất (có thể đã thay đổi). ':'')+(quote.updated_at?'Cập nhật: '+new Date(quote.updated_at*1000).toLocaleString('vi-VN')+'. ':'')+'Số thực nhận cuối cùng do đối tác xác nhận.';
         }).catch(function(){if(current===tick)estimate.textContent='Chưa tải được bảng phí từ đối tác.';});
     };
     var timer;
