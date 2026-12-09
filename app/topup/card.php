@@ -112,5 +112,5 @@ kp_topup_page_start('Nạp thẻ cào','card',(string)$user['username']);
 <div class="tp-panel"><span class="tp-eyebrow">TỶ LỆ HIỆN TẠI</span><h2>VNĐ về ví</h2><p class="tp-muted">Phí dự kiến lấy từ đối tác thẻ. Thẻ đã kiểm tra thành công cộng số VNĐ thực nhận sau phí, không cấp Lượng trực tiếp.</p><p class="tp-muted">Ví dụ: thẻ 10.000đ, phí 20% → cộng 8.000đ vào ví VNĐ. Thẻ ngân hàng có chương trình thưởng riêng.</p></div>
 <div class="tp-panel"><span class="tp-eyebrow">QUY TRÌNH</span><h2>3 bước nạp thẻ</h2><div class="tp-steps tp-steps--stack tp-mt-15"><div class="tp-step"><span class="tp-step-number">01</span><b>Gửi đúng thông tin thẻ</b><span>Chỉ gửi khi cổng thẻ đã mở.</span></div><div class="tp-step"><span class="tp-step-number">02</span><b>Đối tác xác minh</b><span>Chỉ thẻ hợp lệ mới được chấp nhận.</span></div><div class="tp-step"><span class="tp-step-number">03</span><b>Kiểm tra trạng thái</b><span>Chỉ khi trạng thái báo Đã cộng VNĐ thì tiền đã ghi vào ví.</span></div></div></div>
 </div></div></section>
-<script src="/assets/js/topup-forms.js?v=2" defer></script>
+<script src="/assets/js/topup-forms.js?v=3" defer></script>
 <?php kp_topup_page_end(); ?>
