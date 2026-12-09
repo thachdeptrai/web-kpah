@@ -183,6 +183,21 @@ else:
     status,h,b=mail_login.request('/dang-nhap',{'csrf':mail_token,'username':'ROUTEPLAYER@EXAMPLE.TEST','password':'FixturePass123'})
     check(status==302 and h.get('Location')=='/tai-khoan','existing email login works case-insensitively on Apache')
     check('FixtureHero' in clean_page(mail_login,'/nhan-vat'),'email login maps to original game account')
+# Admin broadcast is protected by role, CSRF, confirmation and a single-use token.
+broadcast_page=clean_page(c,'/quan-tri/thong-bao')
+broadcast_token=re.search(r'name="broadcast_token" value="([^"]+)"',broadcast_page).group(1)
+broadcast_data={'csrf':csrf(broadcast_page),'action':'broadcast','broadcast_token':broadcast_token,'confirm_all':'1','title':'CI thông báo toàn server','body':'Kiểm tra gửi thông báo','link_path':'/tin-tuc'}
+check(other.request('/quan-tri/thong-bao',broadcast_data)[0] in (302,403),'player cannot broadcast')
+check('Biểu mẫu đã hết hạn' not in broadcast_page,'admin can compose broadcast')
+status,h,b=c.request('/quan-tri/thong-bao',dict(broadcast_data,confirm_all='0'))
+check('Hãy xác nhận gửi thông báo' in b,'broadcast requires explicit confirmation')
+status,h,b=c.request('/quan-tri/thong-bao',broadcast_data)
+check(status==303 and h.get('Location')=='/quan-tri/thong-bao#broadcast','broadcast uses redirect after sending')
+status,h,b=c.request('/quan-tri/thong-bao',broadcast_data)
+check('Biểu mẫu đã hết hạn hoặc đã gửi' in b,'broadcast replay rejected')
+for player in (c,other):
+    inbox=clean_page(player,'/thong-bao')
+    check(inbox.count('CI thông báo toàn server')==1,'broadcast delivered once to each inbox')
 check(other.request('/nhan-vat/chi-tiet?name=OtherHero')[0]==200,
       'second user may inspect owned character')
 status,h,b=other.request('/nhan-vat/chi-tiet?name=FixtureHero')
