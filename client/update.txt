@@ -2,5 +2,5 @@
 jar_ver=1.0.2
 jar_force=1
 jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.2.jar
-jar_note=Fix hien thi canh cao/ban + Font Vector & HD Min
+jar_note=Toi uu mang/Ping/FPS, RMS cache, 500 o tui, chi giu server chinh
 res_ver=2
