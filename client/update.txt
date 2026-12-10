@@ -2,5 +2,5 @@
 jar_ver=1.0.2
 jar_force=1
 jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.2.jar
-jar_note=Ban cap nhat bao mat v1.0.2
+jar_note=Fix hien thi canh cao/ban + Font Vector & HD Min
 res_ver=2
