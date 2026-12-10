@@ -58,6 +58,10 @@ RewriteRule ^assets/.*\.(?:css|js|svg|png|jpe?g|gif|webp|ico|ttf|woff2?)$ - [END
 RewriteCond %{REQUEST_FILENAME} -f
 RewriteRule ^res/icon/[0-9]+\.png$ - [END,NC]
 RewriteRule ^res(?:/|$) - [F,END,NC]
+# Public J2ME client auto-update manifest & packaged client bundles only (read-only, non-executable).
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^client/(?:update\.txt|[A-Za-z0-9._-]+\.(?:jar|jad)|res/[A-Za-z0-9._-]+\.kres)$ - [END,NC]
+RewriteRule ^client(?:/|$) - [F,END,NC]
 RewriteRule ^ index.php [END,QSA]
 
 # Do not expose environment files, credentials, backups, or database dumps.
@@ -79,5 +83,12 @@ RewriteRule ^ index.php [END,QSA]
     Header always set Cache-Control "private, no-store, max-age=0"
     Header always merge Vary "Sec-Fetch-Dest"
     Header always merge Vary "Sec-Fetch-Mode"
+  </FilesMatch>
+  <FilesMatch "(?i)^update\.txt$">
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Cache-Control "no-cache, must-revalidate, max-age=0"
+  </FilesMatch>
+  <FilesMatch "(?i)\.(?:jar|jad|kres)$">
+    Header always set X-Content-Type-Options "nosniff"
   </FilesMatch>
 </IfModule>

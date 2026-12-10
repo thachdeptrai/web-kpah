@@ -1,0 +1,6 @@
+# Nghien Promax Auto-Update Manifest (upload to http://nghienkpah.io.vn/client/update.txt)
+jar_ver=1.0.1
+jar_force=0
+jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.1.jar
+jar_note=Cap nhat ban moi on dinh & bao mat
+res_ver=1
