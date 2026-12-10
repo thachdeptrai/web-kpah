@@ -32,7 +32,7 @@ foreach($pages as $kind=>$path){
 }
 $login=au_read($pages['login']);
 foreach(['kp_csrf_check','kp_rate_limit','kp_verify_account_password','session_regenerate_id(true)',
-         'WHERE username = ? AND ban = 0','action="/dang-nhap"','id="toggle-password"',
+         "(int)(\$user['ban'] ?? 1) === 0",'action="/dang-nhap"','id="toggle-password"',
          'id="login-form"','name="username"','name="password"'] as $str){
  au_assert(strpos($login,$str)!==false,'login/security contract '.$str);
 }

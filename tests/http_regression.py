@@ -332,6 +332,33 @@ check(c.request('/tai-khoan')[0]==302,'player session revoked')
 token=csrf(c.request('/dang-nhap')[2])
 status,h,b=c.request('/dang-nhap',{'csrf':token,'username':'routeplayer','password':'ChangedPass123'})
 check(status==302 and h.get('Location')=='/tai-khoan','login with changed password')
+# Banned player login: reveal ban only after valid password, using team_user.ban alone.
+mod_token=csrf(c.request('/quan-tri/tai-khoan-game?id=202')[2])
+status,h,b=c.request('/quan-tri/tai-khoan-game',{
+    'csrf':mod_token,'account_id':'202','target_type':'account','target_id':'202',
+    'direction':'ban','reason':'HTTP regression banned login check','confirm_name':'otherplayer'
+})
+check(status==303,'admin bans fixture account for login ban test')
+banned_client=Client()
+banned_token=csrf(banned_client.request('/dang-nhap')[2])
+status,h,b=banned_client.request('/dang-nhap',{'csrf':banned_token,'username':'otherplayer','password':'WrongPassword123'})
+check(status==200 and 'Thông tin đăng nhập hoặc mật khẩu không đúng' in b and 'bị khóa (ban)' not in b,
+      'banned account with wrong password does not leak ban status')
+status,h,b=banned_client.request('/dang-nhap',{'csrf':banned_token,'username':'otherplayer','password':'FixturePass123'})
+check(status==200 and 'Tài khoản của bạn đã bị khóa (ban).' in b,
+      'banned account with correct username/password reports banned')
+check(banned_client.request('/tai-khoan')[0]==302,'banned account login does not create session')
+if os.environ.get('KPAH_TEST_SESSION_FIXTURE')=='1':
+    status,h,b=banned_client.request('/dang-nhap',{'csrf':banned_token,'username':'LINKED-OTHER@EXAMPLE.TEST','password':'FixturePass123'})
+    check(status==200 and 'Tài khoản của bạn đã bị khóa (ban).' in b,
+          'banned account with correct email/password reports banned')
+    check(banned_client.request('/tai-khoan')[0]==302,'banned email login does not create session')
+mod_token=csrf(c.request('/quan-tri/tai-khoan-game?id=202')[2])
+status,h,b=c.request('/quan-tri/tai-khoan-game',{
+    'csrf':mod_token,'account_id':'202','target_type':'account','target_id':'202',
+    'direction':'unban','reason':'Restore HTTP regression account','confirm_name':'otherplayer'
+})
+check(status==303,'admin restores fixture account after login ban test')
 status,h,b=c.request('/quan-tri/dang-xuat')
 check(status==200 and 'Xác nhận đăng xuất' in b,'admin logout GET is only confirmation')
 check(c.request('/quan-tri')[0]==200,'GET logout does not destroy admin session')

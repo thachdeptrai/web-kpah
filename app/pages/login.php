@@ -39,11 +39,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     $st = $db->prepare('SELECT id, userid, username, password, ban FROM team_user WHERE LOWER(TRIM(email)) = ? LIMIT 2');
                     $st->execute([$identity]);
                     $matches=$st->fetchAll(PDO::FETCH_ASSOC);
-                    $user=count($matches)===1 && (int)$matches[0]['ban']===0 ? $matches[0] : false;
+                    $user=count($matches)===1 ? $matches[0] : false;
                 } else {
-                    $st = $db->prepare('SELECT id, userid, username, password, email, phone FROM team_user WHERE username = ? AND ban = 0 LIMIT 1');
+                    $st = $db->prepare('SELECT id, userid, username, password, ban FROM team_user WHERE username = ? LIMIT 1');
                     $st->execute([$username]);
-                    $user = $st->fetch();
+                    $user = $st->fetch(PDO::FETCH_ASSOC);
                 }
                 // Username and email must share the same account-ID attempt budgets, independent of aliases.
                 if ($user) {
@@ -57,7 +57,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 }
                 $stored = $user ? (string)$user['password'] : '';
                 $valid = $user && kp_verify_account_password($password, $stored);
-                if ($valid) {
+                if ($valid && (int)($user['ban'] ?? 1) === 0) {
                     session_regenerate_id(true);
                     $_SESSION['kp_user_id'] = (int)$user['id'];
                     $_SESSION['kp_user_username'] = (string)$user['username'];
@@ -71,6 +71,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     unset($_SESSION['kp_user_notice_toast_count'], $_SESSION['kp_user_notice_toast_marker']);
                     header('Location: /tai-khoan');
                     exit;
+                }
+                if ($valid) {
+                    $error = 'Tài khoản của bạn đã bị khóa (ban).';
                 }
                 if ($error==='') $error = 'Thông tin đăng nhập hoặc mật khẩu không đúng.';
             } catch (Throwable $e) {

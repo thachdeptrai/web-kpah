@@ -21,9 +21,12 @@ function auth_source($path) {
     return $value;
 }
 $login = auth_source('app/pages/login.php');
-auth_test(strpos($login, 'FROM team_user WHERE username = ? AND ban = 0 LIMIT 1') !== false, 'banned accounts rejected at login query');
+auth_test(strpos($login, 'SELECT id, userid, username, password, ban FROM team_user WHERE username = ? LIMIT 1') !== false, 'username login reads team_user.ban directly');
 auth_test(strpos($login,'LOWER(TRIM(email)) = ? LIMIT 2')!==false,'email login normalizes and detects duplicates');
-auth_test(strpos($login,"count(\$matches)===1 && (int)\$matches[0]['ban']===0")!==false,'email login rejects ambiguous or banned accounts');
+auth_test(strpos($login,'$user=count($matches)===1 ? $matches[0] : false;')!==false,'email login rejects ambiguous accounts');
+auth_test(strpos($login,"if (\$valid && (int)(\$user['ban'] ?? 1) === 0)")!==false,'only verified unbanned accounts start a session');
+auth_test(strpos($login,'if ($valid) {')!==false && strpos($login,'Tài khoản của bạn đã bị khóa (ban).')!==false,'verified banned login reports account ban without leaking on wrong password');
+auth_test(strpos($login,'mod_auth_warnings')===false && strpos($login,'mod_ban_logs')===false && strpos($login,'auth_log')===false,'login checks only team_user.ban without querying extra mod/auth log tables');
 auth_test(strpos($login,"kp_rate_limit('user_login_account',")!==false && strpos($login,"kp_rate_limit('user_login_account_ip',")!==false,'email and username share account attempt limits');
 auth_test(strpos($login,'maxlength="254" placeholder="Tên đăng nhập hoặc email"')!==false,'login input accepts full email addresses');
 $profile = auth_source('app/api/user-profile.php');
