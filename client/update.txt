@@ -1,6 +1,6 @@
 # Nghien Promax Auto-Update Manifest (upload to http://nghienkpah.io.vn/client/update.txt)
-jar_ver=1.0.3
+jar_ver=1.0.5
 jar_force=1
-jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.3.jar
-jar_note=Font chu sac net, dong bo client/server
+jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.5.jar
+jar_note=Cap nhat ban 1.0.5 on dinh va bao mat
 res_ver=2
