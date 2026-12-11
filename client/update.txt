@@ -1,6 +1,6 @@
 # Nghien Promax Auto-Update Manifest (upload to http://nghienkpah.io.vn/client/update.txt)
-jar_ver=1.0.2
+jar_ver=1.0.3
 jar_force=1
-jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.2.jar
-jar_note=Toi uu mang/Ping/FPS, RMS cache, 500 o tui, chi giu server chinh
+jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.3.jar
+jar_note=Font chu sac net, dong bo client/server
 res_ver=2
