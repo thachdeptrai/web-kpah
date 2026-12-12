@@ -40,13 +40,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 http_response_code(429);
                 $error = 'Tạm khóa đăng nhập để bảo vệ quản trị. Thử lại sau ít phút.';
             } else {
+                $supportCode = 'ADM-01';
                 try {
-                    $st = kp_db()->prepare(
+                    $db = kp_db();
+                    $supportCode = 'ADM-02';
+                    $st = $db->prepare(
                         "SELECT id, username, password_hash, role, is_active
                          FROM kpah_web_admins WHERE username = ? LIMIT 1"
                     );
                     $st->execute([$username]);
                     $admin = $st->fetch(PDO::FETCH_ASSOC);
+                    $supportCode = 'ADM-03';
                     $valid = $admin && (int)$admin['is_active'] === 1
                         && in_array($admin['role'],['admin','key'],true)
                         && password_verify($password, (string)$admin['password_hash']);
@@ -58,6 +62,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                             && kp_admin_totp_consume((int)$admin['id'], (int)$step);
                     }
                     if ($valid && $totpOk) {
+                        $supportCode = 'ADM-04';
                         kp_admin_create_session($admin, $totpOk);
                         header('Location: '.($admin['role']==='key'?'/quan-tri/ma-gioi-thieu':'/quan-tri'));
                         exit;
@@ -65,9 +70,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     kp_admin_log_event('login_failed', $admin ? (int)$admin['id'] : 0);
                     $error = 'Tên đăng nhập hoặc thông tin xác minh không đúng.';
                 } catch (Throwable $e) {
-                    kp_log('admin sign-in error', $e);
+                    // A coarse stage code is safe to share; detailed errors stay server-side.
+                    $driverCode = $e instanceof PDOException && isset($e->errorInfo[1]) && is_numeric($e->errorInfo[1]) ? (int)$e->errorInfo[1] : 0;
+                    kp_log('admin sign-in error '.$supportCode.' driver='.$driverCode, $e);
                     http_response_code(503);
-                    $error = 'Chưa thể đăng nhập quản trị. Kiểm tra kết nối và nhật ký hệ thống.';
+                    $error = 'Chưa thể đăng nhập quản trị. Mã hỗ trợ: '.$supportCode.'.';
                 }
             }
         }
