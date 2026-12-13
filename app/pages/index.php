@@ -13,7 +13,7 @@ try{
     try{$heroes=array_slice(kp_rankings_fetch('strength'),0,5);}catch(Throwable $e){$metric='Cấp độ';$heroes=array_slice(kp_rankings_fetch('level'),0,5);}
 }catch(Throwable $e){kp_log('không tải được dữ liệu động trang chủ',$e);}
 $events = [
-    ['/tin-tuc#108-luong-son-bac', 'Truy bắt 108 Lương Sơn Bạc', '19h Chủ nhật · 108 boss · Lượng, Xu và Ấn Hắc Thị', 'EV'],
+    ['/tin-tuc#108-luong-son-bac', 'Truy bắt 108 Lương Sơn Bạc', '19h Chủ nhật · 108 bot · Lượng, Xu và Ấn Hắc Thị', 'EV'],
     ['/tin-tuc', 'Tin tức & thông báo', 'Bản tải, giftcode và kênh thông báo', '01'],
     ['/tai-game', 'Tải game', 'Android, Windows, Java và iOS', '02'],
     ['/giftcode', $codes ? count($codes).' giftcode công khai' : 'Danh sách giftcode', 'Xem phần thưởng và sao chép mã', '03'],
@@ -44,7 +44,7 @@ kp_public_page_start('Trang chủ','home','NGHIỆN KPAH — cổng thông tin, 
                 <div class="home-featured-copy">
                     <span class="home-featured-label"><i aria-hidden="true"></i> SỰ KIỆN HẰNG TUẦN</span>
                     <h3>Truy bắt 108 Lương Sơn Bạc</h3>
-                    <p>19:00 Chủ nhật – 00:00 thứ Hai · Săn 108 boss, nhận Lượng, Lượng khóa, Xu và cơ hội nhận Ấn Hắc Thị.</p>
+                    <p>19:00 Chủ nhật – 00:00 thứ Hai · Săn 108 bot, nhận Lượng, Lượng khóa, Xu và cơ hội nhận Ấn Hắc Thị.</p>
                 </div>
                 <span class="home-featured-cta">Xem hướng dẫn <span aria-hidden="true">↗</span></span>
             </a>

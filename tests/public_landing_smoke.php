@@ -40,9 +40,10 @@ foreach (['home','about','giftcode','news','community'] as $key) {
 landing_assert(strpos($navigation,'width:34px;height:34px')!==false,'desktop navigation icon has balanced 34px container');
 landing_assert(strpos($navigation,'max-width:1240px')!==false && strpos($navigation,'max-width:430px')!==false,'tablet and narrow phone navigation layouts exist');
 $news=landing_read('app/pages/news-public.php');
-landing_assert(strpos($home,'/tin-tuc#108-luong-son-bac')!==false && strpos($news,'id="108-luong-son-bac"')!==false,'weekly boss guide linked from home');
-landing_assert(strpos($news,'15.200')!==false && strpos($news,'22.100.000')!==false && strpos($news,'19:00')!==false && strpos($news,'Ấn Hắc Thị')!==false,'weekly boss guide preserves rewards and schedule');
-landing_assert(strpos($news,'Gian hàng nông dân')!==false && strpos($news,'Top truy bắt')!==false,'weekly boss guide explains NPC and ranking');
+landing_assert(strpos($home,'/tin-tuc#108-luong-son-bac')!==false && strpos($news,'id="108-luong-son-bac"')!==false,'weekly bot guide linked from home');
+landing_assert(strpos($news,'3.040')!==false && strpos($news,'15.200')===false && strpos($news,'22.100.000')!==false && strpos($news,'19:00')!==false && strpos($news,'Ấn Hắc Thị')!==false,'weekly bot guide reflects reduced Luong rewards and keeps Xu/schedule');
+landing_assert(strpos($home,'108 bot')!==false && strpos($news,'BOT LƯƠNG SƠN')!==false && stripos($home,'boss')===false && stripos($news,'boss')===false,'108 Luong Son copy uses bot instead of boss');
+landing_assert(strpos($news,'Gian hàng nông dân')!==false && strpos($news,'Top truy bắt')!==false,'weekly bot guide explains NPC and ranking');
 $featuredPos=strpos($home,'class="home-featured-news"');
 landing_assert($featuredPos!==false && $featuredPos<strpos($home,'class="home-stats"'),'featured news appears before community statistics');
 landing_assert(strpos($home,'class="home-featured-event" href="/tin-tuc#108-luong-son-bac"')!==false,'entire featured event links to guide');
