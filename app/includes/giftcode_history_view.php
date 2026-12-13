@@ -89,7 +89,7 @@ function kp_giftcode_history_items_html($raw, array $itemMap, array $optionMap)
             $html .= '</ul></div>';
         }
         if ($custom) {
-            $html .= '<div class="gc-history-option-group gc-history-option-custom"><span>Option trong token DBO</span><ul>';
+            $html .= '<div class="gc-history-option-group gc-history-option-custom"><span>Option tùy chỉnh</span><ul>';
             foreach ($custom as $opt) {
                 $html .= kp_giftcode_history_option_html(
                     (int)$opt['id'], (int)$opt['param'], $optionMap

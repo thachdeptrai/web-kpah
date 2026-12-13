@@ -1,5 +1,6 @@
 <?php
-// Offline render verification against the existing DB/DBO parser, no SQL writes.
+// Offline render verification against the existing DB/EQUIP/DBO parser, no SQL writes.
+if (!defined('KP_ROOT')) define('KP_ROOT', dirname(__DIR__));
 function kp_e($value) {
     return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
@@ -24,7 +25,7 @@ $optionMap = [
     0=>['name'=>'Tấn công','description'=>'Chỉ số <gốc>','percent'=>false,'display_multiplier'=>1],
     33=>['name'=>'Tăng sức mạnh','description'=>'Mỗi cấp tăng','percent'=>true,'display_multiplier'=>1000],
 ];
-$html = kp_giftcode_history_items_html('DBO:12:2:60:1:1:0=500;33=2,DB:13:1:0,PT:4:10', $itemMap, $optionMap);
+$html = kp_giftcode_history_items_html('EQUIP:12:2:-1:1:0:-1:-1:-1:1:60:0-500;33-2,DB:13:1:0,PT:4:10', $itemMap, $optionMap);
 foreach ([
     'src="/res/icon/42.png"'=>'real res/icon image',
     'Kiếm &lt;thần&gt;'=>'escaped item name',
@@ -36,7 +37,7 @@ foreach ([
     'Tấn công'=>'option name',
     '250'=>'default option param',
     'Chỉ số &lt;gốc&gt;'=>'escaped option description',
-    'Option trong token DBO'=>'custom options heading',
+    'Option tùy chỉnh'=>'custom options heading',
     '2.000%'=>'option multiplier and percent',
     'Mỗi cấp tăng'=>'custom option description',
     'Nhẫn gió'=>'second DB item',
@@ -44,6 +45,8 @@ foreach ([
 ] as $needle=>$label) {
     gc_history_assert(strpos($html, $needle)!==false, 'Missing '.$label);
 }
+$legacyDboHtml = kp_giftcode_history_items_html('DBO:12:1:0:1:0:0=500', $itemMap, $optionMap);
+gc_history_assert(strpos($legacyDboHtml, 'Option tùy chỉnh')!==false && strpos($legacyDboHtml, '500')!==false, 'Legacy DBO log entries must still render');
 gc_history_assert(substr_count($html, '<details class="gc-history-item">')===2,
     'two readable item rows are independently expandable');
 gc_history_assert(substr_count($html, '<summary class="gc-history-item-summary">')===2,

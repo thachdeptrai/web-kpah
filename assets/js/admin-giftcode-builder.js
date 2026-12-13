@@ -66,8 +66,11 @@
     if (!custom.length && number(reward.lock, 0) === 0 && number(reward.magic, 0) === 0) {
       return ['DB', reward.item_id, reward.quantity, reward.minutes].join(':');
     }
-    return ['DBO', reward.item_id, reward.quantity, reward.minutes, reward.lock, reward.magic,
-      custom.map(function (option) { return option.id + '=' + option.param; }).join(';')].join(':');
+    var parts = ['EQUIP', reward.item_id, reward.quantity, -1, reward.magic, 0, -1, -1, -1, reward.lock, reward.minutes];
+    if (custom.length) {
+      parts.push(custom.map(function (option) { return option.id + '-' + option.param; }).join(';'));
+    }
+    return parts.join(':');
   }
 
   function cloneReward(reward) {

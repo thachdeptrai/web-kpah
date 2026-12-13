@@ -134,15 +134,20 @@ function kp_giftcode_item_type_name($type)
     return isset($names[$type]) ? $names[$type] : 'Loại '.$type;
 }
 
-function kp_giftcode_option_storage($id)
+function kp_giftcode_option_storage($id, $isPercent = false)
 {
     $id = (int)$id;
-    if ($id < 0 || $id > 140) return null;
-    if ($id < 33) return ['group'=>'atb', 'index'=>$id, 'max'=>32767];
-    if ($id < 43) return ['group'=>'newAtb', 'index'=>$id-33, 'max'=>127];
-    if ($id < 58) return ['group'=>'addMoreLevelSkill', 'index'=>$id-43, 'max'=>127];
-    if ($id < 61) return ['group'=>'lockAtb', 'index'=>$id-58, 'max'=>127];
-    return ['group'=>'otherAtt', 'index'=>$id-61, 'max'=>32767];
+    // Game server GiftCode.java only applies attrId in 0..122 and clamps per-range caps.
+    if ($id < 0 || $id > 122) return null;
+    if ($id < 10) return ['group'=>'atb', 'index'=>$id, 'max'=>30000];
+    if ($id < 28) return ['group'=>'atb', 'index'=>$id, 'max'=>$isPercent ? 100 : 10000];
+    if ($id < 33) return ['group'=>'atb', 'index'=>$id, 'max'=>100];
+    if ($id < 35) return ['group'=>'newAtb', 'index'=>$id-33, 'max'=>127];
+    if ($id < 43) return ['group'=>'newAtb', 'index'=>$id-33, 'max'=>100];
+    if ($id < 58) return ['group'=>'addMoreLevelSkill', 'index'=>$id-43, 'max'=>15];
+    if ($id < 61) return ['group'=>'lockAtb', 'index'=>$id-58, 'max'=>100];
+    if ($id >= 115 && $id <= 117) return ['group'=>'otherAtt', 'index'=>$id-61, 'max'=>1000];
+    return ['group'=>'otherAtt', 'index'=>$id-61, 'max'=>$isPercent ? 100 : 30000];
 }
 
 
@@ -185,12 +190,13 @@ function kp_giftcode_reward_catalog($pdo)
     $optionMap = [];
     foreach ($optionRows as $row) {
         $id = (int)$row['id'];
-        $storage = kp_giftcode_option_storage($id);
+        $isPercent = (int)$row['ispercent'] > 0;
+        $storage = kp_giftcode_option_storage($id, $isPercent);
         if ($storage === null) continue;
         $option = [
             'id'=>$id,
             'name'=>(string)$row['name'],
-            'percent'=>(int)$row['ispercent'] > 0,
+            'percent'=>$isPercent,
             'description'=>(string)$row['decript'],
             'group'=>$storage['group'],
             'index'=>$storage['index'],
@@ -274,6 +280,35 @@ function kp_giftcode_parse_rewards($value, array $itemMap = null, array $shopMap
             ];
             continue;
         }
+        $eq = explode(':', $token, 12);
+        if ((count($eq) === 11 || count($eq) === 12) && strtoupper($eq[0]) === 'EQUIP'
+            && ctype_digit($eq[1]) && ctype_digit($eq[2]) && ctype_digit($eq[10])
+            && $eq[3] === '-1' && ($eq[4] === '0' || $eq[4] === '1') && $eq[5] === '0'
+            && $eq[6] === '-1' && $eq[7] === '-1' && $eq[8] === '-1'
+            && ($eq[9] === '0' || $eq[9] === '1')
+            && ($itemMap === null || isset($itemMap[(int)$eq[1]]))) {
+            $attrSpec = count($eq) === 12 ? trim($eq[11]) : '';
+            $parsedOptions = [];
+            $valid = true;
+            foreach ($attrSpec === '' ? [] : preg_split('/[;|]/', $attrSpec) as $pair) {
+                $pair = trim($pair);
+                if ($pair === '') continue;
+                $bits = preg_split('/[-=]/', $pair, 2);
+                if (!is_array($bits) || count($bits) !== 2 || !ctype_digit($bits[0]) || !ctype_digit($bits[1])) {
+                    $valid = false;
+                    break;
+                }
+                $parsedOptions[] = ['id'=>(int)$bits[0], 'param'=>(int)$bits[1]];
+            }
+            if ($valid) {
+                $result['rewards'][] = [
+                    'source'=>'data_item', 'item_id'=>(int)$eq[1], 'quantity'=>(int)$eq[2],
+                    'minutes'=>(int)$eq[10], 'lock'=>(int)$eq[9],
+                    'magic'=>(int)$eq[4], 'options'=>$parsedOptions,
+                ];
+                continue;
+            }
+        }
         $dbo = explode(':', $token, 7);
         if (count($dbo) === 7 && $dbo[0] === 'DBO'
             && ctype_digit($dbo[1]) && ctype_digit($dbo[2]) && ctype_digit($dbo[3])
@@ -341,7 +376,7 @@ function kp_giftcode_validate_reward_payload($json, array $itemMap, array $optio
         // GiftCode::AddItem only defines 0 = ma pháp and 1 = vật lý.
         $magic = kp_giftcode_payload_int(isset($raw['magic']) ? $raw['magic'] : 0, 0, 1, 'Hệ vật lý/ma pháp');
         $rawOptions = isset($raw['options']) ? $raw['options'] : [];
-        if (!is_array($rawOptions) || array_values($rawOptions) !== $rawOptions || count($rawOptions) > 141) {
+        if (!is_array($rawOptions) || array_values($rawOptions) !== $rawOptions || count($rawOptions) > 123) {
             throw new RuntimeException('Danh sách option của item ID '.$itemId.' không hợp lệ.');
         }
         if($source==='data_shop' && ($minutes!==0||$lock!==0||$magic!==0||$rawOptions))
@@ -350,7 +385,7 @@ function kp_giftcode_validate_reward_payload($json, array $itemMap, array $optio
         $seen = [];
         foreach ($rawOptions as $rawOption) {
             if (!is_array($rawOption)) throw new RuntimeException('Option của item ID '.$itemId.' không hợp lệ.');
-            $optionId = kp_giftcode_payload_int(isset($rawOption['id']) ? $rawOption['id'] : null, 0, 140, 'ID option');
+            $optionId = kp_giftcode_payload_int(isset($rawOption['id']) ? $rawOption['id'] : null, 0, 122, 'ID option');
             if (!isset($optionMap[$optionId])) throw new RuntimeException('Option ID '.$optionId.' không tồn tại trong data_attribute.');
             if (isset($seen[$optionId])) throw new RuntimeException('Option ID '.$optionId.' bị lặp trong cùng vật phẩm.');
             $seen[$optionId] = true;
@@ -358,8 +393,12 @@ function kp_giftcode_validate_reward_payload($json, array $itemMap, array $optio
             $options[] = ['id'=>$optionId, 'param'=>$param];
         }
         usort($options, function ($a, $b) { return $a['id'] <=> $b['id']; });
-        if (!$dboEnabled && ($lock !== 0 || $magic !== 0 || $options)) {
-            throw new RuntimeException('Tùy chỉnh option đang khóa. Hãy patch game server rồi bật KPAH_GIFTCODE_DBO_ENABLED=1.');
+        $usesCustomEquip = $source === 'data_item' && ($lock !== 0 || $magic !== 0 || $options);
+        if (!$dboEnabled && $usesCustomEquip) {
+            throw new RuntimeException('Tùy chỉnh option đang khóa. Hãy bật KPAH_GIFTCODE_DBO_ENABLED=1.');
+        }
+        if ($usesCustomEquip && $quantity > 100) {
+            throw new RuntimeException('Trang bị có option/tùy chỉnh (EQUIP) chỉ hỗ trợ tối đa 100 vật phẩm mỗi dòng theo giới hạn server game.');
         }
         $rewards[] = [
             'source'=>$source,'item_id'=>$itemId, 'quantity'=>$quantity, 'minutes'=>$minutes,
@@ -382,9 +421,13 @@ function kp_giftcode_serialize_rewards(array $rewards)
             continue;
         }
         $pairs = [];
-        foreach ($reward['options'] as $option) $pairs[] = (int)$option['id'].'='.(int)$option['param'];
-        $tokens[] = 'DBO:'.(int)$reward['item_id'].':'.(int)$reward['quantity'].':'.(int)$reward['minutes']
-            .':'.(int)$reward['lock'].':'.(int)$reward['magic'].':'.implode(';', $pairs);
+        foreach ($reward['options'] as $option) $pairs[] = (int)$option['id'].'-'.(int)$option['param'];
+        // Matches KPAHSERVER GiftCode.addCustomEquipFromToken:
+        // EQUIP:templateId:qty:clazz(-1=player):magic:plus(0):hang(-1):he(-1):color(-1):lock:minutes[:attrSpec]
+        $token = 'EQUIP:'.(int)$reward['item_id'].':'.(int)$reward['quantity'].':-1:'
+            .(int)$reward['magic'].':0:-1:-1:-1:'.(int)$reward['lock'].':'.(int)$reward['minutes'];
+        if ($pairs) $token .= ':'.implode(';', $pairs);
+        $tokens[] = $token;
     }
     return implode(',', $tokens);
 }

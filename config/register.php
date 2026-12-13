@@ -88,7 +88,7 @@ return [
     ],
 
     'giftcode' => [
-        // Chỉ bật sau khi game server đã áp game-server-patch/giftcode-item-options.patch.
+        // Bật tạo trang bị tùy chỉnh option qua token EQUIP mà game server hỗ trợ sẵn.
         'dbo_enabled' => true,
         // Enable only after patching Java Database.newDoGetGiftCode SHOP branch.
         'shop_enabled' => false,
