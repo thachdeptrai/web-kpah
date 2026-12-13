@@ -1,6 +1,6 @@
 # Nghien Promax Auto-Update Manifest (upload to http://nghienkpah.io.vn/client/update.txt)
-jar_ver=1.0.6
+jar_ver=1.0.7
 jar_force=1
-jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.6.jar
-jar_note=Cap nhat 1.0.6: logo Mod By Thach, font pixel, fix o choi/thu cuoi
+jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.7.jar
+jar_note=Fix vien trang highlight item va giu nguyen vi tri hanh trang khi su dung item
 res_ver=2
