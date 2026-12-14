@@ -74,8 +74,8 @@ JS=r"""JSON.stringify((()=>{
  for(const img of images) add(!img.complete||img.naturalWidth===0,'broken hero artwork');
  const marks=[...document.querySelectorAll('.lp-platform-brand')];
  if(location.pathname==='/tai-game'){
-  add(marks.length!==4,'expected four platform icons');
-  const expected=['android','windows','java','apple'];
+  add(marks.length!==5,'expected five platform icons');
+  const expected=['android','windows','java','java','apple'];
   marks.forEach((img,i)=>{
    add(!img.getAttribute('src')?.endsWith('/assets/img/platform-'+expected[i]+'.svg'),'wrong platform icon '+i);
    add(!img.complete||img.naturalWidth===0,'broken platform SVG '+i);

@@ -23,12 +23,13 @@ function boot(opts = {}) {
   const message = { textContent: '' };
   const button = { disabled: false };
   const sourceSelector = { value: opts.source || 'url' };
+  const platform = opts.platform || 'java';
   const upload = {
-    name: 'upload[java]',
+    name: 'upload[' + platform + ']',
     files: [{ name: opts.name || 'Nghien_KPAH.jar', size: opts.size == null ? 3000 : opts.size }],
     addEventListener(event, cb) { this['on' + event] = cb; }
   };
-  const elements = { 'source[java]': sourceSelector };
+  const elements = { ['source[' + platform + ']']: sourceSelector };
   const form = {
     elements,
     action: '/quan-tri/tai-game',
@@ -110,6 +111,17 @@ env = boot({name:'Nghien_KPAH.apk'});
 env.upload.onchange();env.submit();
 check(env.xhrs.length === 0 && env.message.textContent.includes('sai định dạng'),
       'Wrong extension for Java JAR rejected before request');
+
+env = boot({platform:'java_old',name:'Nghien_KPAH_Old.jar'});
+env.upload.onchange();
+check(env.sourceSelector.value === 'file', 'Selecting legacy JAR auto-selects VPS file source');
+env.submit();
+check(env.xhrs.length === 1 && env.xhrs[0].method === 'POST', 'Legacy JAR upload passes client validation');
+
+env = boot({platform:'java_old',name:'Nghien_KPAH_Old.apk'});
+env.upload.onchange();env.submit();
+check(env.xhrs.length === 0 && env.message.textContent.includes('sai định dạng'),
+      'Wrong extension for legacy Java JAR rejected before request');
 
 env = boot();
 env.upload.onchange();env.submit();

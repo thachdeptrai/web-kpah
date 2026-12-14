@@ -105,6 +105,7 @@ for path in ['/quan-tri','/quan-tri/diem-nong-dan/lich-su?id=202','/quan-tri/tai
     check(status==302 and h.get('Location')=='/quan-tri/dang-nhap','admin guard '+path)
 check(guest.request('/tai-game/tep?nen-tang=android')[0]==404,'disabled download returns 404')
 check(guest.request('/tai-game/tep?nen-tang=java')[0]==404,'disabled Java JAR download returns 404')
+check(guest.request('/tai-game/tep?nen-tang=java_old')[0]==404,'disabled legacy Java JAR download returns 404')
 check(guest.request('/tai-game/tep?nen-tang=invalid')[0]==404,'invalid platform rejected')
 check(guest.request('/tai-game/tep?nen-tang=android',method='POST')[0]==405,'download accepts GET and HEAD only')
 check(guest.request('/storage/game-downloads/catalog.json')[0]==403,'private release catalog blocked')
@@ -239,8 +240,9 @@ for path in ['/tai-khoan','/ho-so','/nhan-vat','/bang-xep-hang','/nap','/nap-the
         check('/assets/css/dashboard.css' in body and '/assets/css/site-responsive.css' in body,
               'account dashboard and responsive CSS are loaded')
     if path=='/quan-tri/tai-game':
-        check('Java / JAR' in body and 'accept=".jar"' in body, 'Admin has dedicated Java JAR upload control')
+        check('Java / JAR' in body and 'Java / JAR cũ' in body and 'accept=".jar"' in body, 'Admin has dedicated Java JAR and legacy JAR upload controls')
         check('name="enabled[java]"' in body and 'name="url[java]"' in body, 'Admin has Java URL and enable settings')
+        check('name="enabled[java_old]"' in body and 'name="url[java_old]"' in body, 'Admin has legacy Java URL and enable settings')
     if path=='/quan-tri/diem-nong-dan':
         check('Lượng up TB/giờ' in body,'admin hourly Luong column')
         check('/quan-tri/diem-nong-dan/lich-su?id=' in body,'admin character history links')
@@ -263,8 +265,8 @@ jar_fields={
     'csrf':csrf(form),
     'MAX_FILE_SIZE':'536870912',
     'enabled[java]':'1',
-    'source[windows]':'url','source[android]':'url','source[ios]':'url','source[java]':'file',
-    'url[windows]':'','url[android]':'','url[ios]':'','url[java]':''
+    'source[windows]':'url','source[android]':'url','source[ios]':'url','source[java]':'file','source[java_old]':'url',
+    'url[windows]':'','url[android]':'','url[ios]':'','url[java]':'','url[java_old]':''
 }
 status,headers,body=c.request('/quan-tri/tai-game',{'csrf':'bad','source[java]':'url','url[java]':'https://example.com/test.jar'},headers={'Accept':'application/json'})
 check(status==403 and json.loads(body)['ok'] is False and 'CSRF' in json.loads(body)['message'],'AJAX CSRF failure returns JSON 403')
@@ -294,6 +296,33 @@ remove_fields['csrf']=csrf(c.request('/quan-tri/tai-game')[2])
 status,head,body=c.request('/quan-tri/tai-game',remove_fields,headers={'X-Requested-With':'XMLHttpRequest'})
 check(status==200 and json.loads(body)['ok'],'admin disables and removes uploaded JAR')
 check(guest.request('/tai-game/tep?nen-tang=java')[0]==404,'revoked JAR is not publicly accessible')
+old_jar_fields={
+    'csrf':csrf(c.request('/quan-tri/tai-game')[2]),
+    'MAX_FILE_SIZE':'536870912',
+    'enabled[java_old]':'1',
+    'source[windows]':'url','source[android]':'url','source[ios]':'url','source[java]':'url','source[java_old]':'file',
+    'url[windows]':'','url[android]':'','url[ios]':'','url[java]':'','url[java_old]':''
+}
+old_part=[]
+for name,value in old_jar_fields.items():
+    old_part.append(('--'+boundary+'\r\nContent-Disposition: form-data; name="'+name+'"\r\n\r\n'+value+'\r\n').encode('utf-8'))
+old_part.append(('--'+boundary+'\r\nContent-Disposition: form-data; name="upload[java_old]"; filename="Nghien_KPAH_Old.jar"\r\nContent-Type: application/java-archive\r\n\r\n').encode('utf-8'))
+old_part.append(jar_bytes+b'\r\n')
+old_part.append(('--'+boundary+'--\r\n').encode('ascii'))
+status,head,body=c.request('/quan-tri/tai-game',b''.join(old_part),headers={
+    'Content-Type':'multipart/form-data; boundary='+boundary,
+    'X-Requested-With':'XMLHttpRequest'
+})
+check(status==200 and json.loads(body)['ok'],'admin multipart legacy JAR upload and enable')
+status,head,body=guest.request('/tai-game/tep?nen-tang=java_old',method='HEAD')
+check(status==200 and int(head.get('Content-Length','0'))==len(jar_bytes),'public legacy JAR HEAD and file size')
+check('/tai-game/tep?nen-tang=java_old' in guest.request('/tai-game')[2],'legacy JAR link visible on download page after publish')
+old_remove={**old_jar_fields,'remove[java_old]':'1'}
+old_remove.pop('enabled[java_old]')
+old_remove['csrf']=csrf(c.request('/quan-tri/tai-game')[2])
+status,head,body=c.request('/quan-tri/tai-game',old_remove,headers={'X-Requested-With':'XMLHttpRequest'})
+check(status==200 and json.loads(body)['ok'],'admin disables and removes uploaded legacy JAR')
+check(guest.request('/tai-game/tep?nen-tang=java_old')[0]==404,'revoked legacy JAR is not publicly accessible')
 
 history=clean_page(c,'/quan-tri/diem-nong-dan/lich-su?id=202')
 check('OtherHero' in history and 'FixtureHero' not in history,'admin single-character farmer history')

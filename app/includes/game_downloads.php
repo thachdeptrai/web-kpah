@@ -11,6 +11,7 @@ function kp_game_platforms()
     return [
         'windows' => ['name' => 'Windows / PC', 'ext' => ['zip', 'exe', 'msi'], 'hint' => 'tạm hỗ trợ các định dạng file'],
         'java' => ['name' => 'Java / JAR', 'ext' => ['jar'], 'hint' => 'JAR'], 
+        'java_old' => ['name' => 'Java / JAR cũ', 'ext' => ['jar'], 'hint' => 'JAR'],
         'android' => ['name' => 'Android', 'ext' => ['apk'], 'hint' => 'APK'],
         'ios' => ['name' => 'iPhone / iPad', 'ext' => ['ipa'], 'hint' => 'IPA'],
     ];

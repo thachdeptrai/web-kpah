@@ -116,7 +116,7 @@ body.landing-page{margin:0;min-width:320px;overflow-x:hidden;background:#f7fbff;
 .lp-download-card{min-width:0;display:flex;flex-direction:column;gap:17px;padding:23px;border:1px solid rgba(211,224,242,.95);border-radius:21px;background:rgba(255,255,255,.88);box-shadow:0 11px 30px rgba(51,79,132,.08);transition:transform .23s var(--lp-ease),box-shadow .23s,border-color .23s}
 .lp-download-card:hover{transform:translateY(-6px);border-color:#c4c4fa;box-shadow:var(--lp-shadow)}
 .lp-platform-icon{width:50px;height:50px;display:grid;place-items:center;border-radius:15px;color:#fff;background:linear-gradient(135deg,#6e61fa,#458eea);font-size:18px;font-weight:900;box-shadow:0 10px 22px rgba(80,72,218,.2)}
-.lp-platform-windows{background:linear-gradient(135deg,#41a9f7,#397ee6)}.lp-platform-java{background:linear-gradient(135deg,#ffb24f,#ef794b)}.lp-platform-ios{background:linear-gradient(135deg,#343f5b,#75849f)}
+.lp-platform-windows{background:linear-gradient(135deg,#41a9f7,#397ee6)}.lp-platform-java{background:linear-gradient(135deg,#ffb24f,#ef794b)}.lp-platform-java_old{background:linear-gradient(135deg,#e2a45c,#c96f43)}.lp-platform-ios{background:linear-gradient(135deg,#343f5b,#75849f)}
 .lp-availability{display:inline-block;margin-bottom:7px;color:#22a06b;font-size:8px;font-weight:900;letter-spacing:.11em}.lp-download-card:not(.is-ready) .lp-availability{color:#a88438}
 .lp-download-card h3{margin:0;color:#263555;font-size:17px}.lp-download-card p{min-height:36px;margin:6px 0 0;color:var(--lp-muted);font-size:10px;line-height:1.7}
 .lp-download-card>a,.lp-download-disabled{min-height:40px;display:flex;align-items:center;justify-content:space-between;margin-top:auto;padding:0 13px;border-radius:11px;font-size:10px;font-weight:800}

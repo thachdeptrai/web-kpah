@@ -67,7 +67,7 @@
 .kp-inner-page :is(.lp-download-card,.lp-gift-card,.lp-news-card){transition:box-shadow .2s,transform .2s,border-color .2s}
 .kp-inner-page :is(.lp-download-card,.lp-gift-card,.lp-news-card):hover{transform:translateY(-3px);border-color:#cfc2ea;box-shadow:0 14px 32px #60558b12}
 /* Download cards distinguish available builds from unavailable platforms. */
-.kp-inner-page .lp-download-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.kp-inner-page .lp-download-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 .kp-inner-page .lp-download-card{display:flex;flex-direction:column;padding:26px;gap:20px;position:relative}
 .kp-inner-page .lp-download-card.is-ready{border-top:3px solid #7c62d8}
 .kp-inner-page .lp-download-card:not(.is-ready){border-top:3px solid #d9d9e2;background:#fafbfe}
@@ -75,6 +75,7 @@
 .kp-inner-page .lp-platform-android{background:#e9f6ed;color:#3a8c61}
 .kp-inner-page .lp-platform-windows{background:#e9f2ff;color:#4e7cc7}
 .kp-inner-page .lp-platform-java{background:#fff0e5;color:#b57846}
+.kp-inner-page .lp-platform-java_old{background:#f7efe5;color:#9c6a3d}
 .kp-inner-page .lp-platform-ios{background:#f0edf9;color:#766094}
 .kp-inner-page .lp-availability{display:inline-flex;font-size:9px;font-weight:800;letter-spacing:.06em;line-height:1.6;color:#438b64;margin-bottom:7px}
 .kp-inner-page .lp-download-card:not(.is-ready) .lp-availability{color:#8c879c}

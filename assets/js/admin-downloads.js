@@ -42,7 +42,7 @@
   for (var i = 0; i < uploads.length; i++) {
     uploads[i].addEventListener('change', function () {
       if (!this.files || !this.files.length) return;
-      var match = /^upload\[([a-z]+)\]$/.exec(this.name);
+      var match = /^upload\[([a-z0-9_]+)\]$/.exec(this.name);
       if (!match) return;
       var source = form.elements['source[' + match[1] + ']'];
       if (source) source.value = 'file';
@@ -57,13 +57,14 @@
     var allowed = {
       windows: null, // Windows temporarily accepts arbitrary safe extension; PHP validates
       java: ['jar'],
+      java_old: ['jar'],
       android: ['apk'],
       ios: ['ipa']
     };
     for (var i = 0; i < uploads.length; i++) {
       var input = uploads[i];
       if (!input.files || !input.files.length) continue;
-      var keyMatch = /^upload\[([a-z]+)\]$/.exec(input.name);
+      var keyMatch = /^upload\[([a-z0-9_]+)\]$/.exec(input.name);
       if (!keyMatch || !Object.prototype.hasOwnProperty.call(allowed, keyMatch[1])) return 'Nền tảng upload không hợp lệ.';
       var file = input.files[0];
       var extension = file.name.split('.').pop().toLowerCase();
