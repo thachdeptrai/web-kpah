@@ -88,17 +88,191 @@ $equipReward = kp_wheel_prize_to_mail_reward([
 ]);
 lwm_ok($equipReward['item_id'] === 616 && $equipReward['item_days'] === 7 && $equipReward['extra_attachments'] === 'I:616:-1:1:7', 'multi-item wheel prize converts cleanly to kpah_mail fields');
 
-// 7. 3-UI Wheel & security guard assertions
+// 7. 3-UI Wheel, CSP cleanliness & security guard assertions
 $wheelPage = (string) file_get_contents(KP_ROOT . '/app/pages/lucky-wheel.php');
 foreach (['data-wheel-mode="matrix"', 'data-wheel-mode="circle"', 'data-wheel-mode="strip"'] as $modeAttr) {
     lwm_ok(strpos($wheelPage, $modeAttr) !== false, 'lucky wheel exposes UI mode ' . $modeAttr);
 }
+lwm_ok(strpos($wheelPage, '<link rel="stylesheet"') === false, 'lucky wheel CSS is loaded in <head>, not <body>');
+$mailboxPage = (string) file_get_contents(KP_ROOT . '/app/pages/mailbox.php');
+lwm_ok(strpos($mailboxPage, '<link rel="stylesheet"') === false, 'mailbox CSS is loaded in <head>, not <body>');
+
 $spinApi = (string) file_get_contents(KP_ROOT . '/app/api/lucky-wheel-spin.php');
-lwm_ok(strpos($spinApi, 'kp_csrf_check') !== false && strpos($spinApi, 'kp_limit') !== false && strpos($spinApi, 'kp_wheel_execute_spin') !== false, 'spin API enforces CSRF, rate-limit, and atomic spin engine');
+lwm_ok(
+    function_exists('kp_rate_limit')
+    && strpos($spinApi, 'kp_csrf_check') !== false
+    && strpos($spinApi, 'kp_rate_limit(') !== false
+    && strpos($spinApi, 'kp_limit(') === false
+    && strpos($spinApi, 'kp_player_api_user_id()') !== false
+    && strpos($spinApi, 'kp_wheel_execute_spin') !== false,
+    'spin API uses real kp_rate_limit(), kp_player_api_user_id(), CSRF, and atomic spin engine'
+);
 
 foreach (['app/admin/lucky-wheel.php', 'app/admin/mailbox.php'] as $adminFile) {
     $src = (string) file_get_contents(KP_ROOT . '/' . $adminFile);
     lwm_ok(strpos($src, "kp_admin_require('/quan-tri/dang-nhap', ['admin'])") !== false && strpos($src, 'kp_admin_csrf_valid') !== false, 'admin guard & CSRF in ' . $adminFile);
+}
+
+foreach ([
+    'app/pages/lucky-wheel.php',
+    'app/pages/mailbox.php',
+    'app/admin/lucky-wheel.php',
+    'app/admin/mailbox.php',
+    'assets/js/lucky-wheel.js',
+    'assets/js/admin-reward-picker.js',
+] as $cspFile) {
+    $content = (string) file_get_contents(KP_ROOT . '/' . $cspFile);
+    lwm_ok(
+        !preg_match('/\bstyle\s*=|\.style\.|\bonsubmit\s*=|\bonclick\s*=|\.innerHTML\s*=/', $content),
+        'strict CSP compliance (no inline style/handler/innerHTML) in ' . $cspFile
+    );
+}
+
+// 8. Separate kpah_points schema routing via kp_wheel_sql()
+lwm_ok(
+    kp_wheel_sql('SELECT * FROM kp_lucky_wheel_config WHERE id = 1', 'kpah_points')
+    === 'SELECT * FROM `kpah_points`.`kp_lucky_wheel_config` WHERE id = 1',
+    'kp_wheel_sql qualifies kp_lucky_wheel_config into kpah_points'
+);
+lwm_ok(
+    kp_wheel_sql("SELECT 'FROM kp_lucky_wheel_prizes' AS note FROM kp_lucky_wheel_prizes", 'kpah_points')
+    === "SELECT 'FROM kp_lucky_wheel_prizes' AS note FROM `kpah_points`.`kp_lucky_wheel_prizes`",
+    'kp_wheel_sql never rewrites table names inside SQL string literals'
+);
+lwm_ok(
+    strpos(kp_wheel_sql("SHOW TABLES LIKE 'kp_lucky_wheel_spins'", 'kpah_points'), "TABLE_SCHEMA='kpah_points'") !== false,
+    'kp_wheel_sql rewrites SHOW TABLES LIKE to information_schema for kpah_points'
+);
+
+// 9. Real TWO-SCHEMA (main=`kpah` + attached `kpah_points`) PDO execution test against exact tob_char (`class`, no `clazz`) & team_user schema
+if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+    $pdo = new PDO('sqlite::memory:', null, null, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+    $ptsSchema = kp_points_schema_name();
+    if ($ptsSchema !== '') {
+        $pdo->exec('ATTACH DATABASE ":memory:" AS `' . $ptsSchema . '`');
+    }
+
+    // Exact production column names from tests/fixtures/schema.sql (`class`, NOT `clazz`; `charname`, NOT `name`)
+    $pdo->exec("CREATE TABLE team_user (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        userid TEXT NOT NULL DEFAULT '',
+        username TEXT NOT NULL,
+        password TEXT NOT NULL DEFAULT '',
+        ban INTEGER NOT NULL DEFAULT 0
+    )");
+    $pdo->exec("CREATE TABLE tob_char (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        charname TEXT NOT NULL,
+        `class` INTEGER DEFAULT NULL,
+        lastLv INTEGER DEFAULT 1,
+        userId INTEGER DEFAULT NULL,
+        ban INTEGER NOT NULL DEFAULT 0,
+        del INTEGER NOT NULL DEFAULT 1
+    )");
+    $pdo->exec(kp_points_sql("CREATE TABLE kp_points_wallet (
+        user_id INTEGER NOT NULL PRIMARY KEY,
+        balance INTEGER NOT NULL DEFAULT 0,
+        total_earned INTEGER NOT NULL DEFAULT 0,
+        total_spent INTEGER NOT NULL DEFAULT 0
+    )"));
+    $pdo->exec(kp_points_sql("CREATE TABLE kp_points_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        points_delta INTEGER NOT NULL,
+        source_type TEXT NOT NULL,
+        source_ref TEXT NOT NULL,
+        amount_vnd INTEGER NOT NULL DEFAULT 0,
+        note TEXT NOT NULL DEFAULT '',
+        UNIQUE (source_type, source_ref)
+    )"));
+
+    $pdo->exec("INSERT INTO team_user (id, userid, username, ban) VALUES (10, 'u10', 'thachdz', 0), (11, 'u11', 'banneduser', 1)");
+    $pdo->exec("INSERT INTO tob_char (id, charname, `class`, lastLv, userId, ban, del) VALUES
+        (101, 'dizmegem', 2, 95, 10, 0, 1),
+        (102, 'deletedchar', 1, 50, 10, 0, 0),
+        (201, 'otherchar', 0, 80, 11, 0, 1)");
+    $pdo->exec(kp_points_sql("INSERT INTO kp_points_wallet (user_id, balance, total_earned, total_spent) VALUES (10, 250, 250, 0)"));
+
+    $userChars = kp_mailbox_user_characters($pdo, 10);
+    lwm_ok(count($userChars) === 1 && $userChars[0]['charname'] === 'dizmegem' && (int) $userChars[0]['clazz'] === 2, 'kp_mailbox_user_characters queries tob_char.`class` AS clazz cleanly');
+
+    // Configure 100% win rate on Red tier to deterministically test stock decrement, kpah_mail delivery & Hall of Fame
+    kp_wheel_admin_save_config($pdo, [
+        'is_active' => 1,
+        'cost_x1' => 10,
+        'cost_x10' => 90,
+        'mail_expire_days' => 30,
+        'miss_pct' => '0',
+        'gray_pct' => '0',
+        'green_pct' => '0',
+        'purple_pct' => '0',
+        'gold_pct' => '0',
+        'red_pct' => '100',
+    ]);
+    $redPrizeId = kp_wheel_admin_save_prize($pdo, [
+        'rarity' => 'red',
+        'reward_kind' => 'gem',
+        'ref_id' => 266,
+        'amount' => 2,
+        'is_locked' => 1,
+        'stock' => '2',
+        'is_active' => 1,
+    ]);
+    lwm_ok($redPrizeId > 0, 'admin saved custom Red gem prize with stock=2');
+
+    // Execute x1 spin
+    $tok1 = str_repeat('a', 32);
+    $spin1 = kp_wheel_execute_spin($pdo, 10, 101, 1, $tok1);
+    lwm_ok($spin1['ok'] === true && $spin1['replayed'] === false && $spin1['balance'] === 240 && $spin1['win_count'] === 1, 'x1 spin deducted 10 Points and won Red prize');
+
+    // Replay same request_token -> idempotent, NO double charge!
+    $replay1 = kp_wheel_execute_spin($pdo, 10, 101, 1, $tok1);
+    lwm_ok($replay1['ok'] === true && $replay1['replayed'] === true && $replay1['balance'] === 240, 'idempotency token prevents double-charging Points');
+
+    // Execute x10 spin (stock has 1 left -> 1 win + 9 safe miss fallbacks, deducts 90 Points -> balance 150)
+    $tok2 = str_repeat('b', 32);
+    $spin10 = kp_wheel_execute_spin($pdo, 10, 101, 10, $tok2);
+    lwm_ok($spin10['ok'] === true && $spin10['balance'] === 150 && count($spin10['results']) === 10 && $spin10['win_count'] === 1, 'x10 spin depleted last stock=1 prize and rolled remaining 9 rolls safely into miss');
+
+    // Verify Hall of Fame & user history
+    $fame = kp_wheel_hall_of_fame($pdo, 10);
+    $hist = kp_wheel_user_history($pdo, 10, 20);
+    lwm_ok(count($fame) === 2 && count($hist) === 11, 'Hall of Fame recorded 2 Red wins and history recorded 11 total rolls');
+
+    // Verify mails arrived in kpah_mail and unclaimed gifts CANNOT be deleted
+    $inbox = kp_mailbox_list_for_user($pdo, 10, 101, 'unclaimed');
+    lwm_ok(count($inbox['mails']) === 2 && $inbox['mails'][0]['has_unclaimed'] === true, '2 wheel prizes delivered directly to kpah_mail for offline/online claim');
+    $firstMailId = (int) $inbox['mails'][0]['id'];
+    lwm_ok(kp_mailbox_delete_claimed_one($pdo, 10, $firstMailId) === false, 'unclaimed gift mail cannot be deleted from web mailbox');
+
+    // Simulate in-game claim (is_claimed = 1) -> web delete now succeeds
+    $pdo->prepare('UPDATE kpah_mail SET is_claimed = 1, is_read = 1 WHERE id = ?')->execute([$firstMailId]);
+    lwm_ok(kp_mailbox_delete_claimed_one($pdo, 10, $firstMailId) === true, 'claimed mail can be cleaned up by character owner');
+
+    // Verify Admin single-char & global mail broadcast
+    $sentChar = kp_mailbox_admin_send_by_name($pdo, KP_MAIL_TYPE_ADMIN, 'Admin', 'DIZMEGEM', 'Qua den bu', 'Tang 500 luong', ['luong' => 500], 15);
+    lwm_ok($sentChar['char_id'] === 101, 'admin send by case-insensitive charname works');
+    $gid = kp_mailbox_admin_send_global($pdo, KP_MAIL_TYPE_GLOBAL, 'He thong', 'Qua toan sv', 'Tang 100k xu', 10, ['xu' => 100000], 7);
+    lwm_ok($gid > 0, 'admin global mail broadcast created');
+    $countsAfter = kp_mailbox_account_counts($pdo, 10);
+    lwm_ok($countsAfter['unclaimed'] === 3, 'global mail auto-synced once into eligible character mailbox');
+
+    // Verify insufficient Points & unowned character rejections leave balance untouched at 150
+    $unownedRejected = false;
+    try {
+        kp_wheel_execute_spin($pdo, 10, 201, 1, str_repeat('c', 32));
+    } catch (RuntimeException $e) {
+        $unownedRejected = true;
+    }
+    lwm_ok($unownedRejected, 'spinning for another account character is rejected');
+    $balStill = (int) $pdo->query(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id = 10'))->fetchColumn();
+    lwm_ok($balStill === 150, 'wallet balance untouched after rejected spin');
+} else {
+    echo "SKIP: pdo_sqlite extension not loaded\n";
 }
 
 echo "PASS: lucky wheel and web mailbox smoke suite\n";

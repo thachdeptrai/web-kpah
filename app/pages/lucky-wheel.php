@@ -48,11 +48,19 @@ try {
 
     if ($isLoggedIn) {
         $chars = kp_mailbox_user_characters($db, (int) $user['id']);
-        $stPt = $db->prepare(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id = ? LIMIT 1'));
-        $stPt->execute([(int) $user['id']]);
-        $pointBalance = (int) ($stPt->fetchColumn() ?: 0);
-        $mailCounts = kp_mailbox_account_counts($db, (int) $user['id']);
-        $unclaimedCount = (int) $mailCounts['unclaimed'];
+        try {
+            $stPt = $db->prepare(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id = ? LIMIT 1'));
+            $stPt->execute([(int) $user['id']]);
+            $pointBalance = (int) ($stPt->fetchColumn() ?: 0);
+        } catch (Throwable $ptErr) {
+            kp_log('lucky wheel point balance check failed', $ptErr);
+        }
+        try {
+            $mailCounts = kp_mailbox_account_counts($db, (int) $user['id']);
+            $unclaimedCount = (int) ($mailCounts['unclaimed'] ?? 0);
+        } catch (Throwable $mailErr) {
+            kp_log('lucky wheel mail badge skipped', $mailErr);
+        }
         $myHistory = kp_wheel_user_history($db, (int) $user['id'], 20);
     }
 } catch (Throwable $e) {
@@ -104,7 +112,6 @@ if ($isLoggedIn) {
     kp_public_page_start('Vòng quay may mắn', 'wheel', 'Vòng quay may mắn NGHIỆN KPAH — dùng Point tích lũy săn vật phẩm hiếm 5 bậc màu, nhận quà trực tiếp qua Hòm thư game.');
 }
 ?>
-<link rel="stylesheet" href="/assets/css/mailbox-wheel.css?v=<?= (int) @filemtime(KP_ROOT . '/assets/css/mailbox-wheel.css') ?>">
 
 <div class="<?= $isLoggedIn ? 'mw-wheel-portal-wrap' : 'lp-container mw-wheel-public-wrap' ?>">
     <section class="mw-wheel-hero">
@@ -206,9 +213,11 @@ if ($isLoggedIn) {
 
                 <!-- UI 3: Horizontal Gacha Case Strip -->
                 <div class="mw-stage-view" data-wheel-stage="strip" hidden>
-                    <div class="mw-strip-viewport">
+                    <div class="mw-strip-shell">
                         <div class="mw-strip-laser" aria-hidden="true"></div>
-                        <div class="mw-strip-track" id="mw-strip-track"></div>
+                        <div class="mw-strip-viewport" id="mw-strip-viewport">
+                            <div class="mw-strip-track" id="mw-strip-track"></div>
+                        </div>
                     </div>
                 </div>
 

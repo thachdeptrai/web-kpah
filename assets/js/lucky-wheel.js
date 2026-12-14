@@ -46,7 +46,7 @@
   } catch (e) {}
 
   var spinning = false;
-  var wheelRotationDeg = 0;
+  var wheelRotationRad = 0;
   var iconCache = {};
 
   // Build balanced 12-slot deck (used by Matrix 4x4 perimeter and Radial Wheel wedges)
@@ -130,24 +130,16 @@
     return out;
   }
 
-  // 4x4 perimeter coordinates in clockwise order (12 slots)
+  // 4x4 perimeter coordinates in clockwise order (12 slots via CSS Grid classes)
   function renderMatrixBoard(slots) {
     var board = document.getElementById('mw-matrix-board');
     if (!board) return [];
-    board.innerHTML = '';
-    var coords = [
-      [1, 1], [1, 2], [1, 3], [1, 4],
-      [2, 4], [3, 4],
-      [4, 4], [4, 3], [4, 2], [4, 1],
-      [3, 1], [2, 1]
-    ];
+    while (board.firstChild) board.removeChild(board.firstChild);
     var els = [];
     for (var i = 0; i < 12; i++) {
       var s = slots[i % slots.length];
       var tile = document.createElement('div');
-      tile.className = 'mw-tile mw-r-' + s.rarity;
-      tile.style.gridRow = String(coords[i][0]);
-      tile.style.gridColumn = String(coords[i][1]);
+      tile.className = 'mw-tile mw-pos-' + i + ' mw-r-' + s.rarity;
 
       if (!s.isMiss) {
         var badge = document.createElement('span');
@@ -165,8 +157,8 @@
         tile.appendChild(img);
       } else {
         var gl = document.createElement('span');
+        gl.className = 'mw-tile-glyph';
         gl.textContent = s.isMiss ? '🍀' : '✦';
-        gl.style.fontSize = '1.35rem';
         tile.appendChild(gl);
       }
 
@@ -181,7 +173,12 @@
 
     var center = document.createElement('div');
     center.className = 'mw-matrix-center';
-    center.innerHTML = '<strong>KHO BÁU KPAH</strong><small>5 Bậc Viền Độ Hiếm · Quà gửi thẳng Hòm Thư</small>';
+    var centerStrong = document.createElement('strong');
+    centerStrong.textContent = 'KHO BÁU KPAH';
+    var centerSmall = document.createElement('small');
+    centerSmall.textContent = '5 Bậc Viền Độ Hiếm · Quà gửi thẳng Hòm Thư';
+    center.appendChild(centerStrong);
+    center.appendChild(centerSmall);
     board.appendChild(center);
     return els;
   }
@@ -205,8 +202,8 @@
     var radius = cssSize / 2 - 10;
     var n = deck.length;
     var arc = (Math.PI * 2) / n;
-    // Slice 0 centered at top (-PI/2)
-    var startOffset = -Math.PI / 2 - arc / 2;
+    // Slice 0 centered at top (-PI/2) plus live canvas rotation
+    var startOffset = -Math.PI / 2 - arc / 2 + wheelRotationRad;
 
     for (var i = 0; i < n; i++) {
       var s = deck[i];
@@ -261,10 +258,10 @@
 
   function renderInitialStrip(slots) {
     var track = document.getElementById('mw-strip-track');
+    var viewport = document.getElementById('mw-strip-viewport');
     if (!track) return;
-    track.innerHTML = '';
-    track.style.transition = 'none';
-    track.style.transform = 'translate3d(0,0,0)';
+    while (track.firstChild) track.removeChild(track.firstChild);
+    if (viewport) viewport.scrollLeft = 0;
     for (var i = 0; i < 18; i++) {
       track.appendChild(createStripCard(slots[i % slots.length]));
     }
@@ -282,8 +279,8 @@
       div.appendChild(img);
     } else {
       var em = document.createElement('b');
+      em.className = 'mw-strip-glyph';
       em.textContent = slot.isMiss ? '🍀' : '✦';
-      em.style.fontSize = '1.5rem';
       div.appendChild(em);
     }
     var sp = document.createElement('span');
@@ -428,28 +425,42 @@
     tick();
   }
 
+  function easeOutQuart(t) {
+    return 1 - Math.pow(1 - t, 4);
+  }
+
   function animateCircle(targetIdx, done) {
     var canvas = document.getElementById('mw-circle-canvas');
     if (!canvas) { done(); return; }
-    var sliceDeg = 360 / deck.length;
-    var targetAngleMod = (360 - (targetIdx * sliceDeg)) % 360;
-    var jitter = (Math.random() - 0.5) * (sliceDeg * 0.45);
-    var currentMod = ((wheelRotationDeg % 360) + 360) % 360;
-    var delta = 360 * 6 + ((targetAngleMod - currentMod + 360) % 360) + jitter;
-    wheelRotationDeg += delta;
+    var twoPi = Math.PI * 2;
+    var sliceRad = twoPi / deck.length;
+    var targetMod = (twoPi - (targetIdx * sliceRad)) % twoPi;
+    var jitter = (Math.random() - 0.5) * (sliceRad * 0.45);
+    var currentMod = ((wheelRotationRad % twoPi) + twoPi) % twoPi;
+    var delta = twoPi * 6 + ((targetMod - currentMod + twoPi) % twoPi) + jitter;
+    var startRad = wheelRotationRad;
+    var durationMs = 3600;
+    var startTime = performance.now();
 
-    canvas.style.transition = 'transform 3.6s cubic-bezier(0.14, 0.86, 0.2, 1)';
-    canvas.style.transform = 'rotate(' + wheelRotationDeg.toFixed(2) + 'deg)';
-    setTimeout(done, 3750);
+    function frame(now) {
+      var t = Math.min(1, Math.max(0, (now - startTime) / durationMs));
+      wheelRotationRad = startRad + delta * easeOutQuart(t);
+      drawRadialWheel();
+      if (t < 1) {
+        requestAnimationFrame(frame);
+      } else {
+        setTimeout(done, 150);
+      }
+    }
+    requestAnimationFrame(frame);
   }
 
   function animateStrip(featured, done) {
     var track = document.getElementById('mw-strip-track');
-    if (!track) { done(); return; }
-    var viewport = track.parentElement;
-    track.style.transition = 'none';
-    track.style.transform = 'translate3d(0,0,0)';
-    track.innerHTML = '';
+    var viewport = document.getElementById('mw-strip-viewport') || (track ? track.parentElement : null);
+    if (!track || !viewport) { done(); return; }
+    while (track.firstChild) track.removeChild(track.firstChild);
+    viewport.scrollLeft = 0;
 
     var winSlot = featured.is_win ? {
       id: featured.prize_id,
@@ -460,22 +471,29 @@
     } : MISS_SLOT;
 
     var targetIndex = 34;
-    for (var i = 0; i < 42; i++) {
+    for (var i = 0; i < 44; i++) {
       var slot = i === targetIndex ? winSlot : deck[Math.floor(Math.random() * deck.length)];
       track.appendChild(createStripCard(slot));
     }
-    // Force layout flush before transition
-    void track.offsetWidth;
 
     var cardStride = 126; // 116px + 10px gap
-    var vpWidth = viewport ? viewport.clientWidth : 600;
+    var vpWidth = viewport.clientWidth || 600;
     var centerX = 12 + targetIndex * cardStride + 58;
     var jitter = (Math.random() - 0.5) * 34;
-    var translate = -(centerX - vpWidth / 2 + jitter);
+    var targetScroll = Math.max(0, centerX - vpWidth / 2 + jitter);
+    var durationMs = 3500;
+    var startTime = performance.now();
 
-    track.style.transition = 'transform 3.5s cubic-bezier(0.12, 0.85, 0.18, 1)';
-    track.style.transform = 'translate3d(' + translate.toFixed(1) + 'px, 0, 0)';
-    setTimeout(done, 3650);
+    function frame(now) {
+      var t = Math.min(1, Math.max(0, (now - startTime) / durationMs));
+      viewport.scrollLeft = targetScroll * easeOutQuart(t);
+      if (t < 1) {
+        requestAnimationFrame(frame);
+      } else {
+        setTimeout(done, 150);
+      }
+    }
+    requestAnimationFrame(frame);
   }
 
   function updateWalletAndBadges(data) {
@@ -563,7 +581,7 @@
     title.textContent = winCount > 0
       ? ('Chúc mừng trúng ' + winCount + '/' + results.length + ' phần quà!')
       : 'Chúc bạn may mắn lần sau!';
-    grid.innerHTML = '';
+    while (grid.firstChild) grid.removeChild(grid.firstChild);
 
     results.forEach(function (r) {
       var card = document.createElement('div');

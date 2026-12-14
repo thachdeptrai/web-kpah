@@ -267,6 +267,25 @@
 .awm-sum-ok { color: #15803d; font-weight: 800; }
 .awm-sum-bad { color: #b91c1c; font-weight: 800; }
 
+.awm-shell [hidden] { display: none !important; }
+.awm-hint-sum { font-size: 0.84rem; color: #475569; margin: 0.2rem 0 0.85rem; }
+.awm-preview-caption { color: #94a3b8; display: block; }
+.awm-preview-glyph { font-size: 1.5rem; color: #fde68a; line-height: 1; }
+.awm-field--tight { margin-bottom: 0; }
+.awm-field--sm { margin-bottom: 0.4rem; }
+.awm-btn-row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.awm-subnote { font-size: 0.84rem; color: #64748b; margin-top: -0.4rem; }
+.awm-muted { color: #64748b; }
+.awm-pixel-icon { image-rendering: pixelated; object-fit: contain; }
+.awm-state-on { color: #15803d; font-weight: 700; }
+.awm-state-off { color: #94a3b8; }
+.awm-row-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; }
+.awm-inline-form { display: inline; margin: 0; }
+.awm-danger-confirm { display: flex; align-items: center; gap: 0.4rem; font-weight: 700; color: #b91c1c; font-size: 0.84rem; cursor: pointer; }
+.awm-inline-check-pad { padding-top: 0.45rem; }
+.awm-check-row--flush { margin-top: 0; }
+.awm-picker-results--tall { max-height: 240px; }
+
 @media (max-width: 920px) {
   .awm-grid-2, .awm-form-grid, .awm-form-grid-3 {
     grid-template-columns: 1fr;

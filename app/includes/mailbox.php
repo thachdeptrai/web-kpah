@@ -54,69 +54,175 @@ function kp_mailbox_has_attach_sql(string $alias = ''): string
          . " OR {$p}extra_attachments <> '')";
 }
 
+function kp_mailbox_is_sqlite(PDO $db): bool
+{
+    try {
+        return strtolower((string) $db->getAttribute(PDO::ATTR_DRIVER_NAME)) === 'sqlite';
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+function kp_mailbox_table_exists(PDO $db, string $table): bool
+{
+    if (!preg_match('/\A[A-Za-z0-9_]{1,64}\z/D', $table)) {
+        return false;
+    }
+    try {
+        if (kp_mailbox_is_sqlite($db)) {
+            $st = $db->prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1");
+            $st->execute([$table]);
+            return $st->fetchColumn() !== false;
+        }
+        $st = $db->query("SHOW TABLES LIKE '" . $table . "'");
+        return $st && $st->fetchColumn() !== false;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
 function kp_mailbox_ensure_tables(PDO $db): void
 {
     static $ready = false;
     if ($ready) return;
-    $db->exec("CREATE TABLE IF NOT EXISTS `kpah_mail_global` (
-      `id` BIGINT NOT NULL AUTO_INCREMENT,
-      `mail_type` TINYINT NOT NULL DEFAULT 5,
-      `sender_name` VARCHAR(64) NOT NULL DEFAULT 'Hệ thống',
-      `title` VARCHAR(80) NOT NULL,
-      `body` VARCHAR(600) NOT NULL,
-      `min_level` INT NOT NULL DEFAULT 0,
-      `attach_xu` BIGINT NOT NULL DEFAULT 0,
-      `attach_luong` INT NOT NULL DEFAULT 0,
-      `attach_luong_lock` INT NOT NULL DEFAULT 0,
-      `attach_potion_id` INT NOT NULL DEFAULT -1,
-      `attach_potion_qty` INT NOT NULL DEFAULT 0,
-      `attach_gem_id` INT NOT NULL DEFAULT -1,
-      `attach_gem_qty` INT NOT NULL DEFAULT 0,
-      `attach_gem_lock` TINYINT NOT NULL DEFAULT 0,
-      `attach_item_id` INT NOT NULL DEFAULT -1,
-      `attach_item_class` TINYINT NOT NULL DEFAULT -1,
-      `attach_item_lock` TINYINT NOT NULL DEFAULT 0,
-      `attach_item_days` INT NOT NULL DEFAULT 0,
-      `extra_attachments` VARCHAR(1000) NOT NULL DEFAULT '',
-      `active` TINYINT NOT NULL DEFAULT 1,
-      `created_at` BIGINT NOT NULL,
-      `expires_at` BIGINT NOT NULL,
-      PRIMARY KEY (`id`),
-      KEY `idx_global_active_exp` (`active`, `expires_at`)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-    $db->exec("CREATE TABLE IF NOT EXISTS `kpah_mail` (
-      `id` BIGINT NOT NULL AUTO_INCREMENT,
-      `global_mail_id` BIGINT NULL DEFAULT NULL,
-      `sender_char_id` INT NOT NULL DEFAULT 0,
-      `sender_name` VARCHAR(64) NOT NULL DEFAULT 'Hệ thống',
-      `recipient_char_id` INT NOT NULL,
-      `recipient_name` VARCHAR(64) NOT NULL,
-      `mail_type` TINYINT NOT NULL DEFAULT 0,
-      `title` VARCHAR(80) NOT NULL,
-      `body` VARCHAR(600) NOT NULL,
-      `attach_xu` BIGINT NOT NULL DEFAULT 0,
-      `attach_luong` INT NOT NULL DEFAULT 0,
-      `attach_luong_lock` INT NOT NULL DEFAULT 0,
-      `attach_potion_id` INT NOT NULL DEFAULT -1,
-      `attach_potion_qty` INT NOT NULL DEFAULT 0,
-      `attach_gem_id` INT NOT NULL DEFAULT -1,
-      `attach_gem_qty` INT NOT NULL DEFAULT 0,
-      `attach_gem_lock` TINYINT NOT NULL DEFAULT 0,
-      `attach_item_id` INT NOT NULL DEFAULT -1,
-      `attach_item_class` TINYINT NOT NULL DEFAULT -1,
-      `attach_item_lock` TINYINT NOT NULL DEFAULT 0,
-      `attach_item_days` INT NOT NULL DEFAULT 0,
-      `extra_attachments` VARCHAR(1000) NOT NULL DEFAULT '',
-      `is_read` TINYINT NOT NULL DEFAULT 0,
-      `is_claimed` TINYINT NOT NULL DEFAULT 0,
-      `deleted_by_recipient` TINYINT NOT NULL DEFAULT 0,
-      `created_at` BIGINT NOT NULL,
-      `expires_at` BIGINT NOT NULL,
-      PRIMARY KEY (`id`),
-      UNIQUE KEY `uk_global_recipient` (`global_mail_id`, `recipient_char_id`),
-      KEY `idx_recipient_inbox` (`recipient_char_id`, `deleted_by_recipient`, `expires_at`, `id`)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $hasGlobal = kp_mailbox_table_exists($db, 'kpah_mail_global');
+    $hasMail = kp_mailbox_table_exists($db, 'kpah_mail');
+    if ($hasGlobal && $hasMail) {
+        $ready = true;
+        return;
+    }
+
+    if (kp_mailbox_is_sqlite($db)) {
+        if (!$hasGlobal) {
+            $db->exec("CREATE TABLE IF NOT EXISTS kpah_mail_global (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              mail_type INTEGER NOT NULL DEFAULT 5,
+              sender_name TEXT NOT NULL DEFAULT 'Hệ thống',
+              title TEXT NOT NULL,
+              body TEXT NOT NULL,
+              min_level INTEGER NOT NULL DEFAULT 0,
+              attach_xu INTEGER NOT NULL DEFAULT 0,
+              attach_luong INTEGER NOT NULL DEFAULT 0,
+              attach_luong_lock INTEGER NOT NULL DEFAULT 0,
+              attach_potion_id INTEGER NOT NULL DEFAULT -1,
+              attach_potion_qty INTEGER NOT NULL DEFAULT 0,
+              attach_gem_id INTEGER NOT NULL DEFAULT -1,
+              attach_gem_qty INTEGER NOT NULL DEFAULT 0,
+              attach_gem_lock INTEGER NOT NULL DEFAULT 0,
+              attach_item_id INTEGER NOT NULL DEFAULT -1,
+              attach_item_class INTEGER NOT NULL DEFAULT -1,
+              attach_item_lock INTEGER NOT NULL DEFAULT 0,
+              attach_item_days INTEGER NOT NULL DEFAULT 0,
+              extra_attachments TEXT NOT NULL DEFAULT '',
+              active INTEGER NOT NULL DEFAULT 1,
+              created_at INTEGER NOT NULL,
+              expires_at INTEGER NOT NULL
+            )");
+        }
+        if (!$hasMail) {
+            $db->exec("CREATE TABLE IF NOT EXISTS kpah_mail (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              global_mail_id INTEGER NULL DEFAULT NULL,
+              sender_char_id INTEGER NOT NULL DEFAULT 0,
+              sender_name TEXT NOT NULL DEFAULT 'Hệ thống',
+              recipient_char_id INTEGER NOT NULL,
+              recipient_name TEXT NOT NULL,
+              mail_type INTEGER NOT NULL DEFAULT 0,
+              title TEXT NOT NULL,
+              body TEXT NOT NULL,
+              attach_xu INTEGER NOT NULL DEFAULT 0,
+              attach_luong INTEGER NOT NULL DEFAULT 0,
+              attach_luong_lock INTEGER NOT NULL DEFAULT 0,
+              attach_potion_id INTEGER NOT NULL DEFAULT -1,
+              attach_potion_qty INTEGER NOT NULL DEFAULT 0,
+              attach_gem_id INTEGER NOT NULL DEFAULT -1,
+              attach_gem_qty INTEGER NOT NULL DEFAULT 0,
+              attach_gem_lock INTEGER NOT NULL DEFAULT 0,
+              attach_item_id INTEGER NOT NULL DEFAULT -1,
+              attach_item_class INTEGER NOT NULL DEFAULT -1,
+              attach_item_lock INTEGER NOT NULL DEFAULT 0,
+              attach_item_days INTEGER NOT NULL DEFAULT 0,
+              extra_attachments TEXT NOT NULL DEFAULT '',
+              is_read INTEGER NOT NULL DEFAULT 0,
+              is_claimed INTEGER NOT NULL DEFAULT 0,
+              deleted_by_recipient INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL,
+              expires_at INTEGER NOT NULL,
+              UNIQUE (global_mail_id, recipient_char_id)
+            )");
+        }
+        $ready = true;
+        return;
+    }
+
+    try {
+        if (!$hasGlobal) {
+            $db->exec("CREATE TABLE IF NOT EXISTS `kpah_mail_global` (
+              `id` BIGINT NOT NULL AUTO_INCREMENT,
+              `mail_type` TINYINT NOT NULL DEFAULT 5,
+              `sender_name` VARCHAR(64) NOT NULL DEFAULT 'Hệ thống',
+              `title` VARCHAR(80) NOT NULL,
+              `body` VARCHAR(600) NOT NULL,
+              `min_level` INT NOT NULL DEFAULT 0,
+              `attach_xu` BIGINT NOT NULL DEFAULT 0,
+              `attach_luong` INT NOT NULL DEFAULT 0,
+              `attach_luong_lock` INT NOT NULL DEFAULT 0,
+              `attach_potion_id` INT NOT NULL DEFAULT -1,
+              `attach_potion_qty` INT NOT NULL DEFAULT 0,
+              `attach_gem_id` INT NOT NULL DEFAULT -1,
+              `attach_gem_qty` INT NOT NULL DEFAULT 0,
+              `attach_gem_lock` TINYINT NOT NULL DEFAULT 0,
+              `attach_item_id` INT NOT NULL DEFAULT -1,
+              `attach_item_class` TINYINT NOT NULL DEFAULT -1,
+              `attach_item_lock` TINYINT NOT NULL DEFAULT 0,
+              `attach_item_days` INT NOT NULL DEFAULT 0,
+              `extra_attachments` VARCHAR(1000) NOT NULL DEFAULT '',
+              `active` TINYINT NOT NULL DEFAULT 1,
+              `created_at` BIGINT NOT NULL,
+              `expires_at` BIGINT NOT NULL,
+              PRIMARY KEY (`id`),
+              KEY `idx_global_active_exp` (`active`, `expires_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        }
+        if (!$hasMail) {
+            $db->exec("CREATE TABLE IF NOT EXISTS `kpah_mail` (
+              `id` BIGINT NOT NULL AUTO_INCREMENT,
+              `global_mail_id` BIGINT NULL DEFAULT NULL,
+              `sender_char_id` INT NOT NULL DEFAULT 0,
+              `sender_name` VARCHAR(64) NOT NULL DEFAULT 'Hệ thống',
+              `recipient_char_id` INT NOT NULL,
+              `recipient_name` VARCHAR(64) NOT NULL,
+              `mail_type` TINYINT NOT NULL DEFAULT 0,
+              `title` VARCHAR(80) NOT NULL,
+              `body` VARCHAR(600) NOT NULL,
+              `attach_xu` BIGINT NOT NULL DEFAULT 0,
+              `attach_luong` INT NOT NULL DEFAULT 0,
+              `attach_luong_lock` INT NOT NULL DEFAULT 0,
+              `attach_potion_id` INT NOT NULL DEFAULT -1,
+              `attach_potion_qty` INT NOT NULL DEFAULT 0,
+              `attach_gem_id` INT NOT NULL DEFAULT -1,
+              `attach_gem_qty` INT NOT NULL DEFAULT 0,
+              `attach_gem_lock` TINYINT NOT NULL DEFAULT 0,
+              `attach_item_id` INT NOT NULL DEFAULT -1,
+              `attach_item_class` TINYINT NOT NULL DEFAULT -1,
+              `attach_item_lock` TINYINT NOT NULL DEFAULT 0,
+              `attach_item_days` INT NOT NULL DEFAULT 0,
+              `extra_attachments` VARCHAR(1000) NOT NULL DEFAULT '',
+              `is_read` TINYINT NOT NULL DEFAULT 0,
+              `is_claimed` TINYINT NOT NULL DEFAULT 0,
+              `deleted_by_recipient` TINYINT NOT NULL DEFAULT 0,
+              `created_at` BIGINT NOT NULL,
+              `expires_at` BIGINT NOT NULL,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uk_global_recipient` (`global_mail_id`, `recipient_char_id`),
+              KEY `idx_recipient_inbox` (`recipient_char_id`, `deleted_by_recipient`, `expires_at`, `id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        }
+    } catch (PDOException $e) {
+        kp_log('kp_mailbox_ensure_tables ddl failed', $e);
+        throw new RuntimeException('Bảng Hòm thư game (kpah_mail) chưa được khởi tạo hoặc tài khoản DB web chưa được cấp quyền trên bảng kpah_mail.');
+    }
     $ready = true;
 }
 
@@ -265,7 +371,7 @@ function kp_mailbox_encode_extra(array $extras): string
 function kp_mailbox_user_characters(PDO $db, int $userId): array
 {
     if ($userId < 1) return [];
-    $st = $db->prepare('SELECT id, charname, COALESCE(lastLv, 1) AS lv, clazz
+    $st = $db->prepare('SELECT id, charname, COALESCE(lastLv, 1) AS lv, `class` AS clazz
                         FROM tob_char
                         WHERE userId = ? AND del = 1 AND ban = 0
                         ORDER BY COALESCE(lastLv, 1) DESC, id ASC LIMIT 30');
@@ -278,7 +384,8 @@ function kp_mailbox_sync_global_for_chars(PDO $db, array $chars): void
     if (!$chars) return;
     kp_mailbox_ensure_tables($db);
     $now = kp_mailbox_now_ms();
-    $sql = "INSERT IGNORE INTO kpah_mail (
+    $insertIgnore = kp_mailbox_is_sqlite($db) ? 'INSERT OR IGNORE INTO' : 'INSERT IGNORE INTO';
+    $sql = "{$insertIgnore} kpah_mail (
               global_mail_id, sender_char_id, sender_name, recipient_char_id, recipient_name,
               mail_type, title, body, attach_xu, attach_luong, attach_luong_lock,
               attach_potion_id, attach_potion_qty, attach_gem_id, attach_gem_qty, attach_gem_lock,

@@ -45,13 +45,13 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
             } elseif ($action === 'toggle_prize') {
                 $pid = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
                 if (!$pid) throw new InvalidArgumentException('ID ô thưởng không hợp lệ.');
-                $db->prepare('UPDATE kp_lucky_wheel_prizes SET is_active = 1 - is_active WHERE id = ?')->execute([$pid]);
+                $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_prizes SET is_active = 1 - is_active WHERE id = ?'))->execute([$pid]);
                 kp_admin_log_event('wheel_prize_toggle_' . $pid, $actor);
                 $_SESSION['kp_admin_wheel_flash'] = ['actor' => $actor, 'message' => 'Đã đổi trạng thái hiển thị ô thưởng #' . $pid . '.'];
             } elseif ($action === 'delete_prize') {
                 $pid = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
                 if (!$pid) throw new InvalidArgumentException('ID ô thưởng không hợp lệ.');
-                $db->prepare('DELETE FROM kp_lucky_wheel_prizes WHERE id = ?')->execute([$pid]);
+                $db->prepare(kp_wheel_sql('DELETE FROM kp_lucky_wheel_prizes WHERE id = ?'))->execute([$pid]);
                 kp_admin_log_event('wheel_prize_delete_' . $pid, $actor);
                 $_SESSION['kp_admin_wheel_flash'] = ['actor' => $actor, 'message' => 'Đã xóa ô thưởng #' . $pid . '.'];
             } else {
@@ -65,11 +65,26 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
     }
 }
 
-$config = kp_wheel_get_config($db);
-$allPrizes = kp_wheel_list_prizes($db, false);
-$odds = kp_wheel_compute_odds($config, $allPrizes);
 $rarities = kp_wheel_rarities();
-$catalog = kp_game_reward_catalog($db);
+$config = [
+    'id' => 1, 'is_active' => 0, 'cost_x1' => 10, 'cost_x10' => 90,
+    'miss_bp' => 8000, 'gray_bp' => 1000, 'green_bp' => 500,
+    'purple_bp' => 300, 'gold_bp' => 150, 'red_bp' => 50, 'mail_expire_days' => 30,
+];
+$allPrizes = [];
+$odds = kp_wheel_compute_odds($config, []);
+$catalog = ['potions' => [], 'gems' => [], 'items' => []];
+try {
+    $config = kp_wheel_get_config($db);
+    $allPrizes = kp_wheel_list_prizes($db, false);
+    $odds = kp_wheel_compute_odds($config, $allPrizes);
+    $catalog = kp_game_reward_catalog($db);
+} catch (Throwable $e) {
+    kp_log('wheel admin load failed', $e);
+    if ($error === '') {
+        $error = 'Chưa tải được dữ liệu bảng Vòng quay: ' . $e->getMessage();
+    }
+}
 
 $editPrize = null;
 $editIdReq = filter_var($_GET['sua'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -82,9 +97,9 @@ if ($editIdReq) {
 $stats = ['spins' => 0, 'wins' => 0, 'points' => 0];
 $recentSpins = [];
 try {
-    $stS = $db->query('SELECT COUNT(*) AS spins, COALESCE(SUM(is_win),0) AS wins, COALESCE(SUM(points_spent),0) AS points FROM kp_lucky_wheel_spins')->fetch(PDO::FETCH_ASSOC);
+    $stS = $db->query(kp_wheel_sql('SELECT COUNT(*) AS spins, COALESCE(SUM(is_win),0) AS wins, COALESCE(SUM(points_spent),0) AS points FROM kp_lucky_wheel_spins'))->fetch(PDO::FETCH_ASSOC);
     if ($stS) $stats = ['spins' => (int) $stS['spins'], 'wins' => (int) $stS['wins'], 'points' => (int) $stS['points']];
-    $recentSpins = $db->query('SELECT s.*, u.username FROM kp_lucky_wheel_spins s LEFT JOIN team_user u ON u.id = s.user_id ORDER BY s.id DESC LIMIT 35')->fetchAll(PDO::FETCH_ASSOC);
+    $recentSpins = $db->query(kp_wheel_sql('SELECT s.*, u.username FROM kp_lucky_wheel_spins s LEFT JOIN team_user u ON u.id = s.user_id ORDER BY s.id DESC LIMIT 35'))->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $e) {
     kp_log('wheel admin stats error', $e);
 }
@@ -182,7 +197,7 @@ $pickerPayload = [
                     </div>
                 </div>
 
-                <p style="font-size:0.84rem;color:#475569;margin:0.2rem 0 0.85rem;">
+                <p class="awm-hint-sum">
                     Tổng tỉ lệ 6 nhóm: <span id="awm-pct-sum" class="awm-sum-ok">100.00%</span> (bắt buộc bằng 100%). Các món cùng màu sẽ tự chia đều quỹ % của màu đó.
                 </p>
                 <button type="submit" class="awm-btn">Lưu cấu hình &amp; tỉ lệ</button>
@@ -197,7 +212,7 @@ $pickerPayload = [
             <div class="awm-preview-wrap">
                 <div class="awm-preview-tile" id="awm-preview-tile" data-rarity="<?= kp_e($editPrize['rarity'] ?? 'gray') ?>" data-icon="<?= kp_e($editPrize['icon_url'] ?? '') ?>"></div>
                 <div>
-                    <small style="color:#94a3b8;display:block;">Xem trước khung viền độ hiếm:</small>
+                    <small class="awm-preview-caption">Xem trước khung viền độ hiếm:</small>
                     <strong id="awm-preview-name"><?= kp_e($editPrize['title'] ?? 'Tên hiển thị tự động theo vật phẩm') ?></strong>
                 </div>
             </div>
@@ -232,11 +247,11 @@ $pickerPayload = [
 
                 <div class="awm-picker-box" id="awm-picker-wrap">
                     <div class="awm-form-grid">
-                        <div class="awm-field" style="margin-bottom:0;">
+                        <div class="awm-field awm-field--tight">
                             <label for="awm-picker-search">Tìm nhanh theo Tên hoặc ID</label>
                             <input id="awm-picker-search" type="text" placeholder="VD: phượng hoàng, hoa tuyết, ngọc 7 sao...">
                         </div>
-                        <div class="awm-field" style="margin-bottom:0;">
+                        <div class="awm-field awm-field--tight">
                             <label for="awm-ref-id">ID mẫu (tự điền khi bấm chọn)</label>
                             <input id="awm-ref-id" type="number" name="ref_id" value="<?= (int) ($editPrize['ref_id'] ?? 0) ?>">
                         </div>
@@ -280,7 +295,7 @@ $pickerPayload = [
                     <label><input type="checkbox" name="is_active" value="1"<?= !$editPrize || !empty($editPrize['is_active']) ? ' checked' : '' ?>> Mở ô này trên Vòng quay</label>
                 </div>
 
-                <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+                <div class="awm-btn-row">
                     <button type="submit" class="awm-btn"><?= $editPrize ? 'Lưu cập nhật ô thưởng' : '+ Thêm vào Vòng quay' ?></button>
                     <?php if ($editPrize): ?><a href="/quan-tri/vong-quay" class="awm-btn awm-btn--ghost">Hủy sửa</a><?php endif; ?>
                 </div>
@@ -292,10 +307,10 @@ $pickerPayload = [
     <section class="awm-card">
         <span class="eyebrow">DANH SÁCH HIỆN TẠI (<?= count($odds['prizes']) ?> Ô)</span>
         <h2>Các ô phần thưởng &amp; Tỉ lệ thực tế</h2>
-        <p style="font-size:0.84rem;color:#64748b;margin-top:-0.4rem;">Tỉ lệ ô "Chúc bạn may mắn lần sau" thực tế hiện tại: <b><?= number_format((float) $odds['miss_percent'], 2, ',', '.') ?>%</b></p>
+        <p class="awm-subnote">Tỉ lệ ô "Chúc bạn may mắn lần sau" thực tế hiện tại: <b><?= number_format((float) $odds['miss_percent'], 2, ',', '.') ?>%</b></p>
 
         <?php if (!$odds['prizes']): ?>
-            <p style="color:#64748b;">Chưa có ô phần thưởng nào. Hãy thêm vật phẩm ở khung phía trên.</p>
+            <p class="awm-muted">Chưa có ô phần thưởng nào. Hãy thêm vật phẩm ở khung phía trên.</p>
         <?php else: ?>
         <div class="awm-table-wrap">
             <table class="awm-table">
@@ -319,27 +334,29 @@ $pickerPayload = [
                 ?>
                     <tr>
                         <td>#<?= (int) $p['id'] ?></td>
-                        <td><?php if ($p['icon_url'] !== ''): ?><img src="<?= kp_e($p['icon_url']) ?>" width="28" height="28" alt="" style="image-rendering:pixelated;"><?php else: ?>✦<?php endif; ?></td>
+                        <td><?php if ($p['icon_url'] !== ''): ?><img class="awm-pixel-icon" src="<?= kp_e($p['icon_url']) ?>" width="28" height="28" alt=""><?php else: ?>✦<?php endif; ?></td>
                         <td><strong><?= kp_e((string) $p['title']) ?></strong><?= !empty($p['is_locked']) ? ' <small>(Khóa)</small>' : '' ?></td>
                         <td><span class="awm-rarity-pill awm-rarity-pill--<?= kp_e($rk) ?>"><?= kp_e($rm['short']) ?></span></td>
                         <td><?= kp_e((string) $p['reward_kind']) ?><?= (int) $p['ref_id'] >= 0 ? (' #' . (int) $p['ref_id']) : '' ?> × <?= number_format((int) $p['amount']) ?></td>
                         <td class="awm-num"><b><?= number_format((float) $p['percent'], 3, ',', '.') ?>%</b></td>
                         <td class="awm-num"><?= $p['stock'] === null ? '∞' : (int) $p['stock'] ?> / <?= (int) $p['won_count'] ?></td>
-                        <td><?= (int) $p['is_active'] === 1 ? '<b style="color:#15803d">Đang mở</b>' : '<span style="color:#94a3b8">Đã ẩn</span>' ?></td>
-                        <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                            <a class="awm-btn awm-btn--ghost awm-btn--sm" href="/quan-tri/vong-quay?sua=<?= (int) $p['id'] ?>">Sửa</a>
-                            <form method="post" action="/quan-tri/vong-quay" style="display:inline;">
-                                <input type="hidden" name="csrf" value="<?= kp_e($csrf) ?>">
-                                <input type="hidden" name="action" value="toggle_prize">
-                                <input type="hidden" name="id" value="<?= (int) $p['id'] ?>">
-                                <button type="submit" class="awm-btn awm-btn--ghost awm-btn--sm"><?= (int) $p['is_active'] === 1 ? 'Ẩn' : 'Mở' ?></button>
-                            </form>
-                            <form method="post" action="/quan-tri/vong-quay" style="display:inline;" onsubmit="return confirm('Xóa ô phần thưởng này?');">
-                                <input type="hidden" name="csrf" value="<?= kp_e($csrf) ?>">
-                                <input type="hidden" name="action" value="delete_prize">
-                                <input type="hidden" name="id" value="<?= (int) $p['id'] ?>">
-                                <button type="submit" class="awm-btn awm-btn--danger">Xóa</button>
-                            </form>
+                        <td><?= (int) $p['is_active'] === 1 ? '<b class="awm-state-on">Đang mở</b>' : '<span class="awm-state-off">Đã ẩn</span>' ?></td>
+                        <td>
+                            <div class="awm-row-actions">
+                                <a class="awm-btn awm-btn--ghost awm-btn--sm" href="/quan-tri/vong-quay?sua=<?= (int) $p['id'] ?>">Sửa</a>
+                                <form method="post" action="/quan-tri/vong-quay" class="awm-inline-form">
+                                    <input type="hidden" name="csrf" value="<?= kp_e($csrf) ?>">
+                                    <input type="hidden" name="action" value="toggle_prize">
+                                    <input type="hidden" name="id" value="<?= (int) $p['id'] ?>">
+                                    <button type="submit" class="awm-btn awm-btn--ghost awm-btn--sm"><?= (int) $p['is_active'] === 1 ? 'Ẩn' : 'Mở' ?></button>
+                                </form>
+                                <form method="post" action="/quan-tri/vong-quay" class="awm-inline-form" data-confirm="Xóa ô phần thưởng này?">
+                                    <input type="hidden" name="csrf" value="<?= kp_e($csrf) ?>">
+                                    <input type="hidden" name="action" value="delete_prize">
+                                    <input type="hidden" name="id" value="<?= (int) $p['id'] ?>">
+                                    <button type="submit" class="awm-btn awm-btn--danger">Xóa</button>
+                                </form>
+                            </div>
                         </td>
                     </tr>
                 <?php endforeach; ?>
@@ -354,7 +371,7 @@ $pickerPayload = [
         <span class="eyebrow">NHẬT KÝ QUAY THƯỞNG</span>
         <h2>35 lượt quay gần nhất</h2>
         <?php if (!$recentSpins): ?>
-            <p style="color:#64748b;">Chưa có dữ liệu người chơi quay thưởng.</p>
+            <p class="awm-muted">Chưa có dữ liệu người chơi quay thưởng.</p>
         <?php else: ?>
         <div class="awm-table-wrap">
             <table class="awm-table">

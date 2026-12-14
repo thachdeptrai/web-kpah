@@ -6,7 +6,7 @@
 require __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/lucky_wheel.php';
 
-kp_send_security_headers(true);
+kp_send_security_headers(false);
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
@@ -16,15 +16,19 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
     exit;
 }
 
-$userId = (int) ($_SESSION['kp_user_id'] ?? 0);
-$lastSeen = (int) ($_SESSION['kp_user_last_seen'] ?? 0);
-if ($userId < 1 || $lastSeen < 1 || (time() - $lastSeen) > 1800) {
-    unset($_SESSION['kp_user_id'], $_SESSION['kp_user_username'], $_SESSION['kp_user_last_seen']);
+try {
+    $userId = kp_player_api_user_id();
+} catch (Throwable $e) {
+    kp_log('lucky wheel spin session db check failed', $e);
+    http_response_code(503);
+    echo json_encode(['ok' => false, 'error' => 'Máy chủ tạm thời bận, chưa trừ Point của bạn. Vui lòng thử lại.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($userId < 1) {
     http_response_code(401);
     echo json_encode(['ok' => false, 'login_required' => true, 'error' => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
-$_SESSION['kp_user_last_seen'] = time();
 
 $rawBody = (string) file_get_contents('php://input');
 $payload = $_POST;
@@ -41,8 +45,8 @@ if (!kp_csrf_check($csrf)) {
 }
 
 $ip = kp_client_ip();
-[$ipAllowed] = kp_limit('wheel-spin-ip', $ip, 45, 60);
-[$userAllowed] = kp_limit('wheel-spin-user', (string) $userId, 30, 60);
+[$ipAllowed] = kp_rate_limit('wheel-spin-ip', $ip, 45, 60);
+[$userAllowed] = kp_rate_limit('wheel-spin-user', (string) $userId, 30, 60);
 if (!$ipAllowed || !$userAllowed) {
     http_response_code(429);
     echo json_encode(['ok' => false, 'error' => 'Bạn thao tác quay quá nhanh. Vui lòng chờ vài giây rồi thử lại.'], JSON_UNESCAPED_UNICODE);
@@ -62,8 +66,12 @@ if ($charId === false || !in_array($spinCount, [1, 10], true) || !preg_match('/\
 try {
     $db = kp_db();
     $res = kp_wheel_execute_spin($db, $userId, (int) $charId, (int) $spinCount, $requestToken);
-    $counts = kp_mailbox_account_counts($db, $userId);
-    $res['unclaimed_mail_count'] = $counts['unclaimed'];
+    try {
+        $counts = kp_mailbox_account_counts($db, $userId);
+        $res['unclaimed_mail_count'] = (int) ($counts['unclaimed'] ?? 0);
+    } catch (Throwable $mailErr) {
+        kp_log('lucky wheel post-spin mail count skipped', $mailErr);
+    }
     echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (InvalidArgumentException | RuntimeException $e) {
     http_response_code(400);

@@ -1,6 +1,17 @@
 -- KPAH Website: Web Mailbox & Lucky Wheel (Vong Quay May Man) - 2026-12-14
 -- InnoDB tables only; never alters MyISAM game tables (team_user, tob_char).
 -- Safe to run multiple times; also auto-initialized on first access.
+--
+-- Architecture:
+--   1) `kpah_mail_global` & `kpah_mail` live in the GAME database (`kpah`) so KPAHSERVER
+--      Java MailService and the website share the exact same live reward mailbox.
+--      (If your web MySQL user is restricted on `kpah`, grant:
+--       GRANT SELECT, INSERT, UPDATE ON `kpah`.`kpah_mail` TO 'kpah_web'@'localhost';
+--       GRANT SELECT, INSERT, UPDATE ON `kpah`.`kpah_mail_global` TO 'kpah_web'@'localhost';)
+--   2) `kp_lucky_wheel_config`, `kp_lucky_wheel_prizes`, & `kp_lucky_wheel_spins` live in
+--      the website Point InnoDB database (`kpah_points`, matching `kp_points_*`).
+
+USE `kpah`;
 
 CREATE TABLE IF NOT EXISTS `kpah_mail_global` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
@@ -61,6 +72,9 @@ CREATE TABLE IF NOT EXISTS `kpah_mail` (
   UNIQUE KEY `uk_global_recipient` (`global_mail_id`, `recipient_char_id`),
   KEY `idx_recipient_inbox` (`recipient_char_id`, `deleted_by_recipient`, `expires_at`, `id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE DATABASE IF NOT EXISTS `kpah_points` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE `kpah_points`;
 
 CREATE TABLE IF NOT EXISTS `kp_lucky_wheel_config` (
   `id` TINYINT UNSIGNED NOT NULL PRIMARY KEY,

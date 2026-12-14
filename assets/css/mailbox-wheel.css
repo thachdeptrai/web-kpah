@@ -348,6 +348,25 @@
   overflow: hidden;
 }
 
+/* 4x4 clockwise perimeter grid positions (zero inline style under strict CSP) */
+.mw-pos-0 { grid-row: 1; grid-column: 1; }
+.mw-pos-1 { grid-row: 1; grid-column: 2; }
+.mw-pos-2 { grid-row: 1; grid-column: 3; }
+.mw-pos-3 { grid-row: 1; grid-column: 4; }
+.mw-pos-4 { grid-row: 2; grid-column: 4; }
+.mw-pos-5 { grid-row: 3; grid-column: 4; }
+.mw-pos-6 { grid-row: 4; grid-column: 4; }
+.mw-pos-7 { grid-row: 4; grid-column: 3; }
+.mw-pos-8 { grid-row: 4; grid-column: 2; }
+.mw-pos-9 { grid-row: 4; grid-column: 1; }
+.mw-pos-10 { grid-row: 3; grid-column: 1; }
+.mw-pos-11 { grid-row: 2; grid-column: 1; }
+
+.mw-tile-glyph {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
 .mw-tile img, .mw-prize-icon img, .mw-attach-icon img, .mw-strip-card img {
   image-rendering: pixelated;
   object-fit: contain;
@@ -455,15 +474,27 @@
 }
 
 /* UI 3: Horizontal Gacha Case Strip */
-.mw-strip-viewport {
+.mw-strip-shell {
   position: relative;
-  overflow: hidden;
   max-width: 760px;
   height: 148px;
   margin: 1rem auto;
   border-radius: 1.15rem;
   background: #090e1a;
   border: 2px solid rgba(148, 163, 184, 0.26);
+  overflow: hidden;
+}
+
+.mw-strip-viewport {
+  width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: hidden;
+}
+
+.mw-strip-glyph {
+  font-size: 1.5rem;
+  line-height: 1;
 }
 
 .mw-strip-laser {

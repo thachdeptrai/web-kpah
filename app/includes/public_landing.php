@@ -57,6 +57,7 @@ function kp_public_page_start(string $title, string $active, string $description
     <link rel="stylesheet" href="/assets/css/nav-modern.css?v=<?= (int) @filemtime(KP_ROOT.'/assets/css/nav-modern.css') ?>">
     <link rel="stylesheet" href="/assets/css/brand-system.css?v=<?= (int) @filemtime(KP_ROOT.'/assets/css/brand-system.css') ?>">
     <?php if ($active === 'forum'): ?><link rel="stylesheet" href="/assets/css/forum-feedback.css?v=<?= (int) @filemtime(KP_ROOT.'/assets/css/forum-feedback.css') ?>"><?php endif; ?>
+    <?php if ($active === 'wheel'): ?><link rel="stylesheet" href="/assets/css/mailbox-wheel.css?v=<?= (int) @filemtime(KP_ROOT.'/assets/css/mailbox-wheel.css') ?>"><?php endif; ?>
 </head>
 <body class="landing-page public-inner-page<?= $active === 'home' ? ' kp-home-page' : ' kp-inner-page' ?>">
 <a class="lp-skip" href="#noi-dung">Đi đến nội dung chính</a>

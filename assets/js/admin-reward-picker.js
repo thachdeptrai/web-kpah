@@ -45,8 +45,8 @@
     var syncKindUi = function () {
       var kind = kindSel.value;
       var needsRef = kind === 'potion' || kind === 'gem' || kind === 'item';
-      if (pickerWrap) pickerWrap.style.display = needsRef ? '' : 'none';
-      if (itemOptsWrap) itemOptsWrap.style.display = (kind === 'item' || kind === 'gem') ? '' : 'none';
+      if (pickerWrap) pickerWrap.hidden = !needsRef;
+      if (itemOptsWrap) itemOptsWrap.hidden = !(kind === 'item' || kind === 'gem');
       if (!needsRef) currentIconUrl = '';
       renderSearchList();
       updatePreview();
@@ -56,7 +56,7 @@
       var kind = kindSel.value;
       var pool = kind === 'potion' ? (catalog.potions || [])
         : (kind === 'gem' ? (catalog.gems || []) : (kind === 'item' ? (catalog.items || []) : []));
-      resultsBox.innerHTML = '';
+      while (resultsBox.firstChild) resultsBox.removeChild(resultsBox.firstChild);
       if (!pool.length) return;
 
       var q = searchInput ? String(searchInput.value || '').trim().toLowerCase() : '';
@@ -102,7 +102,7 @@
       if (!previewTile) return;
       var rar = raritySel ? raritySel.value : 'gray';
       previewTile.setAttribute('data-rarity', rar);
-      previewTile.innerHTML = '';
+      while (previewTile.firstChild) previewTile.removeChild(previewTile.firstChild);
       if (currentIconUrl) {
         var img = document.createElement('img');
         img.src = currentIconUrl;
@@ -112,9 +112,8 @@
         previewTile.appendChild(img);
       } else {
         var b = document.createElement('b');
+        b.className = 'awm-preview-glyph';
         b.textContent = '✦';
-        b.style.fontSize = '1.5rem';
-        b.style.color = '#fde68a';
         previewTile.appendChild(b);
       }
       if (previewName) {
@@ -139,7 +138,7 @@
       var k = mailSearchKind.value;
       var pool = k === 'potion' ? (catalog.potions || []) : (k === 'gem' ? (catalog.gems || []) : (catalog.items || []));
       var q = mailSearchQuery ? String(mailSearchQuery.value || '').trim().toLowerCase() : '';
-      mailSearchOut.innerHTML = '';
+      while (mailSearchOut.firstChild) mailSearchOut.removeChild(mailSearchOut.firstChild);
       var shown = 0;
       for (var i = 0; i < pool.length && shown < 48; i++) {
         var it = pool[i];
@@ -193,10 +192,20 @@
       scopeRadios.forEach(function (r) { if (r.checked && r.value === 'global') isGlobal = true; });
       var charBox = document.getElementById('awm-target-char-wrap');
       var globalBox = document.getElementById('awm-global-cond-wrap');
-      if (charBox) charBox.style.display = isGlobal ? 'none' : '';
-      if (globalBox) globalBox.style.display = isGlobal ? '' : 'none';
+      if (charBox) charBox.hidden = isGlobal;
+      if (globalBox) globalBox.hidden = !isGlobal;
     };
     scopeRadios.forEach(function (r) { r.addEventListener('change', syncScope); });
     syncScope();
   }
+
+  // CSP-compliant confirmation dialog for destructive forms
+  document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+    form.addEventListener('submit', function (ev) {
+      var msg = form.getAttribute('data-confirm') || 'Xác nhận thực hiện thao tác này?';
+      if (!window.confirm(msg)) {
+        ev.preventDefault();
+      }
+    });
+  });
 })();

@@ -15,10 +15,14 @@ $admin = kp_admin_require('/quan-tri/dang-nhap', ['admin']);
 $actor = (int) $admin['id'];
 $csrf = kp_csrf_token();
 $db = kp_db();
-kp_mailbox_ensure_tables($db);
 
 $notice = '';
 $error = '';
+try {
+    kp_mailbox_ensure_tables($db);
+} catch (Throwable $e) {
+    $error = $e->getMessage();
+}
 $flash = $_SESSION['kp_admin_mail_flash'] ?? null;
 unset($_SESSION['kp_admin_mail_flash']);
 if (is_array($flash) && (int) ($flash['actor'] ?? 0) === $actor) {
@@ -105,12 +109,21 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
 }
 
 $catalog = kp_game_reward_catalog($db);
-$globals = $db->query('SELECT * FROM kpah_mail_global ORDER BY id DESC LIMIT 40')->fetchAll(PDO::FETCH_ASSOC);
-$recents = $db->query('SELECT * FROM kpah_mail ORDER BY id DESC LIMIT 60')->fetchAll(PDO::FETCH_ASSOC);
-foreach ($recents as &$rm) {
-    $rm['attachments'] = kp_mailbox_hydrate_attachments($rm, $catalog);
+$globals = [];
+$recents = [];
+try {
+    $globals = $db->query('SELECT * FROM kpah_mail_global ORDER BY id DESC LIMIT 40')->fetchAll(PDO::FETCH_ASSOC);
+    $recents = $db->query('SELECT * FROM kpah_mail ORDER BY id DESC LIMIT 60')->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($recents as &$rm) {
+        $rm['attachments'] = kp_mailbox_hydrate_attachments($rm, $catalog);
+    }
+    unset($rm);
+} catch (Throwable $e) {
+    kp_log('admin mailbox load failed', $e);
+    if ($error === '') {
+        $error = 'Chưa tải được dữ liệu bảng Hòm thư game: ' . $e->getMessage();
+    }
 }
-unset($rm);
 
 $pickerPayload = [
     'potions' => array_values($catalog['potions']),
@@ -180,12 +193,12 @@ $pickerPayload = [
                     <input type="text" name="target_char" maxlength="40" placeholder="Nhập tên nhân vật...">
                 </div>
 
-                <div class="awm-picker-box" id="awm-global-cond-wrap" style="display:none;">
-                    <div class="awm-field" style="margin-bottom:0.4rem;">
+                <div class="awm-picker-box" id="awm-global-cond-wrap" hidden>
+                    <div class="awm-field awm-field--sm">
                         <label>Cấp độ tối thiểu được nhận (Toàn Server)</label>
                         <input type="number" name="min_level" min="0" value="0">
                     </div>
-                    <label style="display:flex;align-items:center;gap:0.4rem;font-weight:700;color:#b91c1c;font-size:0.84rem;">
+                    <label class="awm-danger-confirm">
                         <input type="checkbox" name="confirm_global" value="1"> Tôi xác nhận phát thư quà này cho toàn bộ nhân vật trên Server.
                     </label>
                 </div>
@@ -220,7 +233,7 @@ $pickerPayload = [
                 <div class="awm-form-grid-3">
                     <div class="awm-field"><label>Ngọc ID (-1 = không)</label><input id="awm-gem-id" type="number" name="gem_id" value="-1"></div>
                     <div class="awm-field"><label>Số lượng Ngọc</label><input id="awm-gem-qty" type="number" name="gem_qty" min="0" value="0"></div>
-                    <div class="awm-field"><label>&nbsp;</label><label style="padding-top:0.45rem;"><input type="checkbox" name="gem_lock" value="1"> Khóa ngọc</label></div>
+                    <div class="awm-field"><label>&nbsp;</label><label class="awm-inline-check-pad"><input type="checkbox" name="gem_lock" value="1"> Khóa ngọc</label></div>
                 </div>
 
                 <div class="awm-form-grid-3">
@@ -228,7 +241,7 @@ $pickerPayload = [
                     <div class="awm-field"><label>Phái (-1 = theo NV)</label><input type="number" name="item_class" min="-1" max="5" value="-1"></div>
                     <div class="awm-field"><label>HSD ngày (0 = VV)</label><input type="number" name="item_days" min="0" value="0"></div>
                 </div>
-                <div class="awm-check-row" style="margin-top:0;">
+                <div class="awm-check-row awm-check-row--flush">
                     <label><input type="checkbox" name="item_lock" value="1"> Khóa trang bị</label>
                 </div>
 
@@ -246,7 +259,7 @@ $pickerPayload = [
             <section class="awm-card">
                 <span class="eyebrow">TRA CỨU NHANH ICON &amp; ID</span>
                 <h2>Bộ chọn nhanh Trang bị / Potion / Ngọc</h2>
-                <p style="font-size:0.83rem;color:#64748b;margin-top:-0.4rem;">Bấm vào món bất kỳ để tự điền ID sang biểu mẫu bên trái.</p>
+                <p class="awm-subnote">Bấm vào món bất kỳ để tự điền ID sang biểu mẫu bên trái.</p>
                 <div class="awm-form-grid">
                     <div class="awm-field">
                         <label>Nhóm danh mục</label>
@@ -261,14 +274,14 @@ $pickerPayload = [
                         <input id="awm-mail-query" type="text" placeholder="Gõ tên để lọc nhanh...">
                     </div>
                 </div>
-                <div class="awm-picker-results" id="awm-mail-results" style="max-height:240px;"></div>
+                <div class="awm-picker-results awm-picker-results--tall" id="awm-mail-results"></div>
             </section>
 
             <section class="awm-card">
                 <span class="eyebrow">QUÀ TOÀN SERVER</span>
                 <h2>Đợt phát Toàn Server (kpah_mail_global)</h2>
                 <?php if (!$globals): ?>
-                    <p style="color:#64748b;">Chưa có đợt phát quà toàn server nào.</p>
+                    <p class="awm-muted">Chưa có đợt phát quà toàn server nào.</p>
                 <?php else: ?>
                 <div class="awm-table-wrap">
                     <table class="awm-table">
@@ -279,7 +292,7 @@ $pickerPayload = [
                                 <td>#<?= (int) $g['id'] ?></td>
                                 <td><strong><?= kp_e((string) $g['title']) ?></strong></td>
                                 <td><?= (int) $g['min_level'] ?></td>
-                                <td><?= (int) $g['active'] === 1 ? '<b style="color:#15803d">Đang bật</b>' : '<span style="color:#94a3b8">Đã tắt</span>' ?></td>
+                                <td><?= (int) $g['active'] === 1 ? '<b class="awm-state-on">Đang bật</b>' : '<span class="awm-state-off">Đã tắt</span>' ?></td>
                                 <td>
                                     <form method="post" action="/quan-tri/hom-thu">
                                         <input type="hidden" name="csrf" value="<?= kp_e($csrf) ?>">
@@ -303,7 +316,7 @@ $pickerPayload = [
         <span class="eyebrow">LỊCH SỬ HÒM THƯ</span>
         <h2>60 thư gửi gần nhất (kpah_mail)</h2>
         <?php if (!$recents): ?>
-            <p style="color:#64748b;">Chưa có thư nào trong hệ thống.</p>
+            <p class="awm-muted">Chưa có thư nào trong hệ thống.</p>
         <?php else: ?>
         <div class="awm-table-wrap">
             <table class="awm-table">

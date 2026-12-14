@@ -72,7 +72,6 @@ try {
 $nowMs = kp_mailbox_now_ms();
 kp_player_head('Hòm thư nhân vật', 'mailbox', $user);
 ?>
-<link rel="stylesheet" href="/assets/css/mailbox-wheel.css?v=<?= (int) @filemtime(KP_ROOT . '/assets/css/mailbox-wheel.css') ?>">
 
 <section class="portal-hero portal-hero--compact mw-mailbox-hero">
     <div class="portal-hero-copy">

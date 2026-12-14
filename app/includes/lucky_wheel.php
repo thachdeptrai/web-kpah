@@ -30,79 +30,219 @@ function kp_wheel_rarities(): array
     ];
 }
 
+/**
+ * Qualifies kp_lucky_wheel_* tables into the Point InnoDB schema (kpah_points) on the
+ * same MySQL/MariaDB server as kp_db(), matching kp_points_sql / kp_center_sql / kp_forum_sql.
+ */
+function kp_wheel_sql(string $sql, ?string $schemaOverride = null): string
+{
+    $schema = $schemaOverride === null ? kp_points_schema_name() : $schemaOverride;
+    if ($schema === '') return $sql;
+    if (!preg_match('/^[A-Za-z0-9_]{1,64}$/D', $schema)) {
+        throw new InvalidArgumentException('Tên database Vòng quay không hợp lệ.');
+    }
+    $tables = '(?:config|prizes|spins)';
+    if (preg_match('/^\s*SHOW\s+TABLES\s+LIKE\s+["\'](kp_lucky_wheel_' . $tables . ')["\']\s*$/i', $sql, $m)) {
+        return "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA='" . $schema . "' AND TABLE_NAME='" . $m[1] . "' LIMIT 1";
+    }
+    $pattern = "/'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|\\b(FROM|JOIN|UPDATE|INTO|TABLE)\\s+(IF\\s+NOT\\s+EXISTS\\s+)?`?(kp_lucky_wheel_" . $tables . ")`?\\b/i";
+    return preg_replace_callback($pattern, static function (array $m) use ($schema): string {
+        if (!isset($m[3])) return $m[0];
+        return $m[1] . ' ' . ($m[2] ?? '') . chr(96) . $schema . chr(96) . '.' . chr(96) . $m[3] . chr(96);
+    }, $sql);
+}
+
+function kp_wheel_table_exists(PDO $db, string $table): bool
+{
+    if (!preg_match('/\Akp_lucky_wheel_(?:config|prizes|spins)\z/D', $table)) {
+        return false;
+    }
+    try {
+        if (kp_mailbox_is_sqlite($db)) {
+            $schema = kp_points_schema_name();
+            $master = $schema !== '' ? (chr(96) . $schema . chr(96) . '.sqlite_master') : 'sqlite_master';
+            $st = $db->prepare("SELECT name FROM {$master} WHERE type = 'table' AND name = ? LIMIT 1");
+            $st->execute([$table]);
+            return $st->fetchColumn() !== false;
+        }
+        $st = $db->query(kp_wheel_sql("SHOW TABLES LIKE '" . $table . "'"));
+        return $st && $st->fetchColumn() !== false;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
 function kp_wheel_ensure_tables(PDO $db): void
 {
     static $ready = false;
     if ($ready) return;
-    kp_mailbox_ensure_tables($db);
 
-    $db->exec("CREATE TABLE IF NOT EXISTS `kp_lucky_wheel_config` (
-      `id` TINYINT UNSIGNED NOT NULL PRIMARY KEY,
-      `is_active` TINYINT(1) NOT NULL DEFAULT 1,
-      `cost_x1` INT UNSIGNED NOT NULL DEFAULT 10,
-      `cost_x10` INT UNSIGNED NOT NULL DEFAULT 90,
-      `miss_bp` INT UNSIGNED NOT NULL DEFAULT 8000,
-      `gray_bp` INT UNSIGNED NOT NULL DEFAULT 1000,
-      `green_bp` INT UNSIGNED NOT NULL DEFAULT 500,
-      `purple_bp` INT UNSIGNED NOT NULL DEFAULT 300,
-      `gold_bp` INT UNSIGNED NOT NULL DEFAULT 150,
-      `red_bp` INT UNSIGNED NOT NULL DEFAULT 50,
-      `mail_expire_days` INT UNSIGNED NOT NULL DEFAULT 30,
-      `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $hasCfg = kp_wheel_table_exists($db, 'kp_lucky_wheel_config');
+    $hasPrizes = kp_wheel_table_exists($db, 'kp_lucky_wheel_prizes');
+    $hasSpins = kp_wheel_table_exists($db, 'kp_lucky_wheel_spins');
+    if ($hasCfg && $hasPrizes && $hasSpins) {
+        $ready = true;
+        return;
+    }
 
-    $db->exec("INSERT IGNORE INTO `kp_lucky_wheel_config`
+    if (kp_mailbox_is_sqlite($db)) {
+        $db->exec(kp_wheel_sql("CREATE TABLE IF NOT EXISTS kp_lucky_wheel_config (
+          id INTEGER PRIMARY KEY,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          cost_x1 INTEGER NOT NULL DEFAULT 10,
+          cost_x10 INTEGER NOT NULL DEFAULT 90,
+          miss_bp INTEGER NOT NULL DEFAULT 8000,
+          gray_bp INTEGER NOT NULL DEFAULT 1000,
+          green_bp INTEGER NOT NULL DEFAULT 500,
+          purple_bp INTEGER NOT NULL DEFAULT 300,
+          gold_bp INTEGER NOT NULL DEFAULT 150,
+          red_bp INTEGER NOT NULL DEFAULT 50,
+          mail_expire_days INTEGER NOT NULL DEFAULT 30,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )"));
+        $db->exec(kp_wheel_sql("INSERT OR IGNORE INTO kp_lucky_wheel_config
+          (id, is_active, cost_x1, cost_x10, miss_bp, gray_bp, green_bp, purple_bp, gold_bp, red_bp, mail_expire_days)
+          VALUES (1, 1, 10, 90, 8000, 1000, 500, 300, 150, 50, 30)"));
+        $db->exec(kp_wheel_sql("CREATE TABLE IF NOT EXISTS kp_lucky_wheel_prizes (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          rarity TEXT NOT NULL DEFAULT 'gray',
+          reward_kind TEXT NOT NULL,
+          amount INTEGER NOT NULL DEFAULT 1,
+          ref_id INTEGER NOT NULL DEFAULT -1,
+          item_class INTEGER NOT NULL DEFAULT -1,
+          is_locked INTEGER NOT NULL DEFAULT 0,
+          expire_days INTEGER NOT NULL DEFAULT 0,
+          icon_url TEXT NOT NULL DEFAULT '',
+          stock INTEGER NULL DEFAULT NULL,
+          won_count INTEGER NOT NULL DEFAULT 0,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )"));
+        $db->exec(kp_wheel_sql("CREATE TABLE IF NOT EXISTS kp_lucky_wheel_spins (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          request_token TEXT NOT NULL,
+          batch_index INTEGER NOT NULL DEFAULT 0,
+          batch_size INTEGER NOT NULL DEFAULT 1,
+          user_id INTEGER NOT NULL,
+          char_id INTEGER NOT NULL,
+          char_name TEXT NOT NULL,
+          points_spent INTEGER NOT NULL DEFAULT 0,
+          is_win INTEGER NOT NULL DEFAULT 0,
+          prize_id INTEGER NULL DEFAULT NULL,
+          prize_title TEXT NOT NULL,
+          rarity TEXT NOT NULL DEFAULT 'miss',
+          icon_url TEXT NOT NULL DEFAULT '',
+          mail_id INTEGER NULL DEFAULT NULL,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE (request_token, batch_index)
+        )"));
+        $ready = true;
+        return;
+    }
+
+    if (!$hasCfg) {
+        $db->exec(kp_wheel_sql("CREATE TABLE IF NOT EXISTS kp_lucky_wheel_config (
+          `id` TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+          `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+          `cost_x1` INT UNSIGNED NOT NULL DEFAULT 10,
+          `cost_x10` INT UNSIGNED NOT NULL DEFAULT 90,
+          `miss_bp` INT UNSIGNED NOT NULL DEFAULT 8000,
+          `gray_bp` INT UNSIGNED NOT NULL DEFAULT 1000,
+          `green_bp` INT UNSIGNED NOT NULL DEFAULT 500,
+          `purple_bp` INT UNSIGNED NOT NULL DEFAULT 300,
+          `gold_bp` INT UNSIGNED NOT NULL DEFAULT 150,
+          `red_bp` INT UNSIGNED NOT NULL DEFAULT 50,
+          `mail_expire_days` INT UNSIGNED NOT NULL DEFAULT 30,
+          `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"));
+    }
+
+    $db->exec(kp_wheel_sql("INSERT IGNORE INTO kp_lucky_wheel_config
       (`id`, `is_active`, `cost_x1`, `cost_x10`, `miss_bp`, `gray_bp`, `green_bp`, `purple_bp`, `gold_bp`, `red_bp`, `mail_expire_days`)
-      VALUES (1, 1, 10, 90, 8000, 1000, 500, 300, 150, 50, 30)");
+      VALUES (1, 1, 10, 90, 8000, 1000, 500, 300, 150, 50, 30)"));
 
-    $db->exec("CREATE TABLE IF NOT EXISTS `kp_lucky_wheel_prizes` (
-      `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      `title` VARCHAR(120) NOT NULL,
-      `rarity` VARCHAR(16) NOT NULL DEFAULT 'gray',
-      `reward_kind` VARCHAR(20) NOT NULL,
-      `amount` BIGINT UNSIGNED NOT NULL DEFAULT 1,
-      `ref_id` INT NOT NULL DEFAULT -1,
-      `item_class` TINYINT NOT NULL DEFAULT -1,
-      `is_locked` TINYINT(1) NOT NULL DEFAULT 0,
-      `expire_days` INT UNSIGNED NOT NULL DEFAULT 0,
-      `icon_url` VARCHAR(180) NOT NULL DEFAULT '',
-      `stock` INT UNSIGNED NULL DEFAULT NULL,
-      `won_count` INT UNSIGNED NOT NULL DEFAULT 0,
-      `sort_order` INT NOT NULL DEFAULT 0,
-      `is_active` TINYINT(1) NOT NULL DEFAULT 1,
-      `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-      KEY `idx_wheel_prizes_active` (`is_active`, `sort_order`, `id`)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    if (!$hasPrizes) {
+        $db->exec(kp_wheel_sql("CREATE TABLE IF NOT EXISTS kp_lucky_wheel_prizes (
+          `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          `title` VARCHAR(120) NOT NULL,
+          `rarity` VARCHAR(16) NOT NULL DEFAULT 'gray',
+          `reward_kind` VARCHAR(20) NOT NULL,
+          `amount` BIGINT UNSIGNED NOT NULL DEFAULT 1,
+          `ref_id` INT NOT NULL DEFAULT -1,
+          `item_class` TINYINT NOT NULL DEFAULT -1,
+          `is_locked` TINYINT(1) NOT NULL DEFAULT 0,
+          `expire_days` INT UNSIGNED NOT NULL DEFAULT 0,
+          `icon_url` VARCHAR(180) NOT NULL DEFAULT '',
+          `stock` INT UNSIGNED NULL DEFAULT NULL,
+          `won_count` INT UNSIGNED NOT NULL DEFAULT 0,
+          `sort_order` INT NOT NULL DEFAULT 0,
+          `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+          `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          KEY `idx_wheel_prizes_active` (`is_active`, `sort_order`, `id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"));
+    }
 
-    $db->exec("CREATE TABLE IF NOT EXISTS `kp_lucky_wheel_spins` (
-      `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      `request_token` CHAR(32) NOT NULL,
-      `batch_index` TINYINT UNSIGNED NOT NULL DEFAULT 0,
-      `batch_size` TINYINT UNSIGNED NOT NULL DEFAULT 1,
-      `user_id` INT NOT NULL,
-      `char_id` INT NOT NULL,
-      `char_name` VARCHAR(64) NOT NULL,
-      `points_spent` INT UNSIGNED NOT NULL DEFAULT 0,
-      `is_win` TINYINT(1) NOT NULL DEFAULT 0,
-      `prize_id` INT UNSIGNED NULL DEFAULT NULL,
-      `prize_title` VARCHAR(120) NOT NULL,
-      `rarity` VARCHAR(16) NOT NULL DEFAULT 'miss',
-      `icon_url` VARCHAR(180) NOT NULL DEFAULT '',
-      `mail_id` BIGINT NULL DEFAULT NULL,
-      `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE KEY `uk_wheel_spin_token` (`request_token`, `batch_index`),
-      KEY `idx_wheel_spin_user` (`user_id`, `id`),
-      KEY `idx_wheel_spin_fame` (`is_win`, `rarity`, `id`)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    if (!$hasSpins) {
+        $db->exec(kp_wheel_sql("CREATE TABLE IF NOT EXISTS kp_lucky_wheel_spins (
+          `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          `request_token` CHAR(32) NOT NULL,
+          `batch_index` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+          `batch_size` TINYINT UNSIGNED NOT NULL DEFAULT 1,
+          `user_id` INT NOT NULL,
+          `char_id` INT NOT NULL,
+          `char_name` VARCHAR(64) NOT NULL,
+          `points_spent` INT UNSIGNED NOT NULL DEFAULT 0,
+          `is_win` TINYINT(1) NOT NULL DEFAULT 0,
+          `prize_id` INT UNSIGNED NULL DEFAULT NULL,
+          `prize_title` VARCHAR(120) NOT NULL,
+          `rarity` VARCHAR(16) NOT NULL DEFAULT 'miss',
+          `icon_url` VARCHAR(180) NOT NULL DEFAULT '',
+          `mail_id` BIGINT NULL DEFAULT NULL,
+          `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE KEY `uk_wheel_spin_token` (`request_token`, `batch_index`),
+          KEY `idx_wheel_spin_user` (`user_id`, `id`),
+          KEY `idx_wheel_spin_fame` (`is_win`, `rarity`, `id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"));
+    }
+
+    // One-time seamless migration if prizes/config were created in default DB before kpah_points routing.
+    if (!$hasPrizes && kp_points_schema_name() !== '') {
+        try {
+            $oldCheck = $db->query("SHOW TABLES LIKE 'kp_lucky_wheel_prizes'");
+            if ($oldCheck && $oldCheck->fetchColumn() !== false) {
+                $cntNew = (int) $db->query(kp_wheel_sql('SELECT COUNT(*) FROM kp_lucky_wheel_prizes'))->fetchColumn();
+                if ($cntNew === 0) {
+                    $db->exec(kp_wheel_sql('INSERT IGNORE INTO kp_lucky_wheel_prizes SELECT * FROM `kp_lucky_wheel_prizes`'));
+                }
+                $oldCfgCheck = $db->query("SHOW TABLES LIKE 'kp_lucky_wheel_config'");
+                if ($oldCfgCheck && $oldCfgCheck->fetchColumn() !== false) {
+                    $db->exec(kp_wheel_sql('REPLACE INTO kp_lucky_wheel_config SELECT * FROM `kp_lucky_wheel_config` WHERE id = 1'));
+                }
+            }
+        } catch (Throwable $e) {
+            // Non-fatal if default DB had no legacy wheel tables.
+        }
+    }
 
     $ready = true;
+}
+
+function kp_wheel_for_update_clause(PDO $db, bool $forUpdate): string
+{
+    if (!$forUpdate || kp_mailbox_is_sqlite($db)) {
+        return '';
+    }
+    return ' FOR UPDATE';
 }
 
 function kp_wheel_get_config(PDO $db, bool $forUpdate = false): array
 {
     kp_wheel_ensure_tables($db);
-    $sql = 'SELECT * FROM kp_lucky_wheel_config WHERE id = 1' . ($forUpdate ? ' FOR UPDATE' : '');
+    $sql = kp_wheel_sql('SELECT * FROM kp_lucky_wheel_config WHERE id = 1' . kp_wheel_for_update_clause($db, $forUpdate));
     $row = $db->query($sql)->fetch(PDO::FETCH_ASSOC);
     if (!$row) {
         return [
@@ -117,10 +257,10 @@ function kp_wheel_get_config(PDO $db, bool $forUpdate = false): array
 function kp_wheel_list_prizes(PDO $db, bool $activeOnly = true, bool $forUpdate = false): array
 {
     kp_wheel_ensure_tables($db);
-    $sql = 'SELECT * FROM kp_lucky_wheel_prizes'
+    $sql = kp_wheel_sql('SELECT * FROM kp_lucky_wheel_prizes'
          . ($activeOnly ? ' WHERE is_active = 1' : '')
          . ' ORDER BY sort_order ASC, id ASC'
-         . ($forUpdate ? ' FOR UPDATE' : '');
+         . kp_wheel_for_update_clause($db, $forUpdate));
     $rows = $db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     $catalog = kp_game_reward_catalog($db);
     foreach ($rows as &$r) {
@@ -258,7 +398,11 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
         throw new InvalidArgumentException('Yêu cầu quay không hợp lệ.');
     }
 
+    // Ensure both wheel (kpah_points) and mailbox (kpah) tables BEFORE opening transaction
+    // so MySQL never sees an implicit-commit DDL inside beginTransaction(), and 0 Points
+    // are touched if kpah_mail is unavailable.
     kp_wheel_ensure_tables($db);
+    kp_mailbox_ensure_tables($db);
 
     // Verify account is active & unbanned directly against team_user (per AGENTS.md)
     $stAcc = $db->prepare('SELECT id, ban FROM team_user WHERE id = ? LIMIT 1');
@@ -271,10 +415,13 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
     // Verify recipient character belongs to this user
     $char = kp_points_validate_character($db, $userId, $charId);
 
+    $insertIgnore = kp_mailbox_is_sqlite($db) ? 'INSERT OR IGNORE INTO' : 'INSERT IGNORE INTO';
+    $forUpd = kp_wheel_for_update_clause($db, true);
+
     $db->beginTransaction();
     try {
         // 1. Idempotency replay check
-        $stPrev = $db->prepare('SELECT * FROM kp_lucky_wheel_spins WHERE request_token = ? ORDER BY batch_index ASC');
+        $stPrev = $db->prepare(kp_wheel_sql('SELECT * FROM kp_lucky_wheel_spins WHERE request_token = ? ORDER BY batch_index ASC'));
         $stPrev->execute([$requestToken]);
         $existing = $stPrev->fetchAll(PDO::FETCH_ASSOC);
         if ($existing) {
@@ -312,8 +459,8 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
         }
 
         // 3. Lock & deduct Point wallet
-        $db->prepare(kp_points_sql('INSERT IGNORE INTO kp_points_wallet (user_id) VALUES (?)'))->execute([$userId]);
-        $stWal = $db->prepare(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id = ? FOR UPDATE'));
+        $db->prepare(kp_points_sql($insertIgnore . ' kp_points_wallet (user_id) VALUES (?)'))->execute([$userId]);
+        $stWal = $db->prepare(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id = ?' . $forUpd));
         $stWal->execute([$userId]);
         $balanceBefore = $stWal->fetchColumn();
         if ($balanceBefore === false || (int) $balanceBefore < $cost) {
@@ -340,8 +487,8 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
 
         // 4. Roll each spin with CSPRNG, live stock updates, and instant kpah_mail delivery
         $expireDays = max(0, (int) ($config['mail_expire_days'] ?? 30));
-        $stStock = $db->prepare('UPDATE kp_lucky_wheel_prizes SET stock = CASE WHEN stock IS NULL THEN NULL ELSE stock - 1 END, won_count = won_count + 1 WHERE id = ? AND (stock IS NULL OR stock > 0)');
-        $stLog = $db->prepare('INSERT INTO kp_lucky_wheel_spins (request_token, batch_index, batch_size, user_id, char_id, char_name, points_spent, is_win, prize_id, prize_title, rarity, icon_url, mail_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stStock = $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_prizes SET stock = CASE WHEN stock IS NULL THEN NULL ELSE stock - 1 END, won_count = won_count + 1 WHERE id = ? AND (stock IS NULL OR stock > 0)'));
+        $stLog = $db->prepare(kp_wheel_sql('INSERT INTO kp_lucky_wheel_spins (request_token, batch_index, batch_size, user_id, char_id, char_name, points_spent, is_win, prize_id, prize_title, rarity, icon_url, mail_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'));
 
         $results = [];
         for ($i = 0; $i < $spinCount; $i++) {
@@ -460,10 +607,10 @@ function kp_wheel_hall_of_fame(PDO $db, int $limit = 18): array
 {
     kp_wheel_ensure_tables($db);
     $limit = max(1, min(50, $limit));
-    $sql = "SELECT char_name, prize_title, rarity, icon_url, created_at
+    $sql = kp_wheel_sql("SELECT char_name, prize_title, rarity, icon_url, created_at
             FROM kp_lucky_wheel_spins
             WHERE is_win = 1 AND rarity IN ('purple', 'gold', 'red')
-            ORDER BY id DESC LIMIT {$limit}";
+            ORDER BY id DESC LIMIT {$limit}");
     return $db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
 }
 
@@ -472,10 +619,10 @@ function kp_wheel_user_history(PDO $db, int $userId, int $limit = 25): array
     if ($userId < 1) return [];
     kp_wheel_ensure_tables($db);
     $limit = max(1, min(80, $limit));
-    $st = $db->prepare("SELECT id, batch_size, char_name, points_spent, is_win, prize_title, rarity, icon_url, mail_id, created_at
+    $st = $db->prepare(kp_wheel_sql("SELECT id, batch_size, char_name, points_spent, is_win, prize_title, rarity, icon_url, mail_id, created_at
                         FROM kp_lucky_wheel_spins
                         WHERE user_id = ?
-                        ORDER BY id DESC LIMIT {$limit}");
+                        ORDER BY id DESC LIMIT {$limit}"));
     $st->execute([$userId]);
     return $st->fetchAll(PDO::FETCH_ASSOC);
 }
@@ -515,11 +662,11 @@ function kp_wheel_admin_save_config(PDO $db, array $input): void
         throw new InvalidArgumentException('Tổng tỉ lệ 6 nhóm phải bằng đúng 100% (hiện tại là ' . number_format($sumBp / 100, 2, '.', '') . '%).');
     }
 
-    $st = $db->prepare('UPDATE kp_lucky_wheel_config
+    $st = $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_config
                         SET is_active = ?, cost_x1 = ?, cost_x10 = ?,
                             miss_bp = ?, gray_bp = ?, green_bp = ?, purple_bp = ?, gold_bp = ?, red_bp = ?,
                             mail_expire_days = ?
-                        WHERE id = 1');
+                        WHERE id = 1'));
     $st->execute([$isActive, $costX1, $costX10, $missBp, $grayBp, $greenBp, $purpleBp, $goldBp, $redBp, $expireDays]);
 }
 
@@ -603,18 +750,18 @@ function kp_wheel_admin_save_prize(PDO $db, array $input, ?int $id = null): int
     $isActive = !empty($input['is_active']) ? 1 : 0;
 
     if ($id !== null && $id > 0) {
-        $st = $db->prepare('UPDATE kp_lucky_wheel_prizes
+        $st = $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_prizes
                             SET title = ?, rarity = ?, reward_kind = ?, amount = ?, ref_id = ?,
                                 item_class = ?, is_locked = ?, expire_days = ?, icon_url = ?,
                                 stock = ?, sort_order = ?, is_active = ?
-                            WHERE id = ?');
+                            WHERE id = ?'));
         $st->execute([$title, $rarity, $kind, $amount, $refId, $itemClass, $isLocked, $expireDays, $iconUrl, $stock, $sortOrder, $isActive, $id]);
         return $id;
     }
 
-    $st = $db->prepare('INSERT INTO kp_lucky_wheel_prizes
+    $st = $db->prepare(kp_wheel_sql('INSERT INTO kp_lucky_wheel_prizes
                         (title, rarity, reward_kind, amount, ref_id, item_class, is_locked, expire_days, icon_url, stock, sort_order, is_active)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'));
     $st->execute([$title, $rarity, $kind, $amount, $refId, $itemClass, $isLocked, $expireDays, $iconUrl, $stock, $sortOrder, $isActive]);
     return (int) $db->lastInsertId();
 }
