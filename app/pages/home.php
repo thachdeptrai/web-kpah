@@ -30,8 +30,9 @@ kp_player_head('Tổng quan tài khoản','home',$user);
             <span><?= $registeredAt!==''?'Tham gia '.kp_e($registeredAt):'Chiến hữu KPAH' ?></span>
         </div>
         <div class="portal-hero-buttons">
-            <a href="/vi-vnd" class="portal-primary">Ví VNĐ & đổi mốc <span aria-hidden="true">↗</span></a>
-            <a href="/nhan-vat" class="portal-secondary">Xem nhân vật <span aria-hidden="true">↗</span></a>
+            <a href="/vong-quay" class="portal-primary">Vòng quay may mắn <span aria-hidden="true">↗</span></a>
+            <a href="/hom-thu" class="portal-secondary">Hòm thư nhân vật <span aria-hidden="true">↗</span></a>
+            <a href="/vi-vnd" class="portal-secondary">Ví VNĐ & đổi mốc <span aria-hidden="true">↗</span></a>
         </div>
     </div>
 </section>
@@ -168,6 +169,8 @@ kp_player_head('Tổng quan tài khoản','home',$user);
         <a class="portal-action-card portal-action-topup" href="/nap"><span class="portal-action-icon" aria-hidden="true"><?= kp_player_icon_art('wallet') ?></span><span class="portal-action-copy"><small>NẠP TÀI NGUYÊN</small><strong>Nạp & đổi mốc</strong><span>Ngân hàng, thẻ cào, đổi Lượng.</span></span><span class="portal-action-go" aria-hidden="true">↗</span></a>
     </div>
     <div class="portal-quick-links">
+        <a href="/vong-quay"><span class="portal-quick-art" aria-hidden="true"><?= kp_player_icon_art('wheel') ?></span> Vòng quay may mắn <span aria-hidden="true">↗</span></a>
+        <a href="/hom-thu"><span class="portal-quick-art" aria-hidden="true"><?= kp_player_icon_art('mail') ?></span> Hòm thư nhân vật <span aria-hidden="true">↗</span></a>
         <a href="/vi-vnd"><span class="portal-quick-art" aria-hidden="true"><?= kp_player_icon_art('wallet') ?></span> Ví VNĐ & đổi mốc <span aria-hidden="true">↗</span></a>
         <a href="/diem-tich-luy"><span class="portal-quick-art" aria-hidden="true"><?= kp_player_icon_art('points') ?></span> Point tích lũy & đổi quà <span aria-hidden="true">↗</span></a>
         <?php if(kp_topnap_enabled()): ?><a href="/bang-xep-hang?type=nap"><span aria-hidden="true">♛</span> Top nạp VNĐ <span aria-hidden="true">↗</span></a><?php endif; ?>

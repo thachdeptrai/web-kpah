@@ -34,6 +34,8 @@ function kp_admin_nav($active = 'home', $role = null)
         'wallet-credit' => ['/quan-tri/cong-vnd', 'Cộng VNĐ & tổng nạp'],
         'grant' => ['/quan-tri/cong-tai-nguyen', 'Cộng tài nguyên'],
         'points' => ['/quan-tri/diem-tich-luy', 'Point & quà'],
+        'lucky-wheel' => ['/quan-tri/vong-quay', 'Vòng quay may mắn'],
+        'mailbox' => ['/quan-tri/hom-thu', 'Hòm thư phát quà'],
         'farmer' => ['/quan-tri/diem-nong-dan', 'Điểm nông dân'],
         'farmer-claims' => ['/quan-tri/diem-nong-dan/nhan-qua', 'Lịch sử nhận điểm'],
     ];
@@ -43,7 +45,7 @@ function kp_admin_nav($active = 'home', $role = null)
             'Truy cập nhanh' => ['home', 'notifications', 'forum', 'downloads'],
             'Tài khoản' => ['game-accounts', 'mod-history', 'giftcodes', 'referrals', 'key-users'],
             'Thanh toán' => ['index', 'orders', 'rates', 'wallet-credit'],
-            'Vận hành' => ['grant', 'points', 'farmer', 'farmer-claims'],
+            'Vận hành' => ['lucky-wheel', 'mailbox', 'grant', 'points', 'farmer', 'farmer-claims'],
         ];
     $currentLabel = isset($items[$active]) ? $items[$active][1] : 'Quản trị';
     $desktopGroups = ['Tài khoản', 'Thanh toán', 'Vận hành'];

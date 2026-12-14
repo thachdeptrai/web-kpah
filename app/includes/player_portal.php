@@ -81,7 +81,7 @@ function kp_player_format($value)
 
 /** Original KPAH vector icons. Names come from fixed server-side templates only. */
 function kp_player_icon_svg(string $name): string {
-    static $allowed = ['dashboard','user','gamepad','trophy','wallet','gift','bell','receipt','shield','logout','points','bank'];
+    static $allowed = ['dashboard','user','gamepad','trophy','wallet','gift','bell','receipt','shield','logout','points','bank','mail','wheel'];
     if (!in_array($name,$allowed,true)) return '';
     $icons = [
         'dashboard' => '<path d="M3.5 13.2a8.5 8.5 0 1 1 17 0v5.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M7 13.5h3l1.4-3.2 2.2 6.1 1.5-3H18"/><path d="M8 4.7 6.8 3.5M16 4.7l1.2-1.2"/>',
@@ -96,6 +96,8 @@ function kp_player_icon_svg(string $name): string {
         'logout' => '<path d="M10 4H5.5A2.5 2.5 0 0 0 3 6.5v11A2.5 2.5 0 0 0 5.5 20H10"/><path d="M14 7l5 5-5 5m5-5H8"/>',
         'points' => '<path d="m12 2.8 2.4 5 5.5.8-4 3.9.9 5.5-4.8-2.6-4.8 2.6.9-5.5-4-3.9 5.5-.8z"/><circle cx="19" cy="19" r="2.5"/>',
         'bank' => '<path d="m3 8 9-5 9 5v2H3zM4.5 10v8m5-8v8m5-8v8m5-8v8M3 18h18v3H3z"/><path d="M2 8h20"/>',
+        'mail' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6 8.5-6"/>',
+        'wheel' => '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v6.5M12 14.5V21M3 12h6.5M14.5 12H21M5.6 5.6l4.6 4.6M13.8 13.8l4.6 4.6M18.4 5.6l-4.6 4.6M10.2 13.8l-4.6 4.6"/>',
     ];
     $shape = $icons[$name];
     return '<svg class="kp-art-icon kp-art-icon--'.$name.'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><g>'.$shape.'</g></svg>';
@@ -108,16 +110,25 @@ function kp_player_head($title,$active,array $user,$withCharacters=false)
     header('Content-Type: text/html; charset=utf-8');
     $app=(string)kp_config('app.name','KPAH');
     $username=(string)$user['username'];
-    $unread=0;$latestUnread=null;
+    $unread=0;$latestUnread=null;$mailUnclaimed=0;
     try{
         $st=kp_db()->prepare(kp_center_sql('SELECT COUNT(*) FROM kp_user_notifications WHERE user_id=? AND is_read=0'));$st->execute([(int)$user['id']]);$unread=(int)$st->fetchColumn();
         if($unread>0){$st=kp_db()->prepare(kp_center_sql('SELECT id,title,body FROM kp_user_notifications WHERE user_id=? AND is_read=0 ORDER BY id DESC LIMIT 1'));$st->execute([(int)$user['id']]);$latestUnread=$st->fetch(PDO::FETCH_ASSOC)?:null;}
     }catch(Throwable $e){kp_log('player unread notification count unavailable',$e);}
+    try{
+        if(is_file(__DIR__.'/mailbox.php')){
+            require_once __DIR__.'/mailbox.php';
+            $mc=kp_mailbox_account_counts(kp_db(),(int)$user['id']);
+            $mailUnclaimed=(int)($mc['unclaimed']??0);
+        }
+    }catch(Throwable $e){}
     $initial=function_exists('mb_substr')
         ? mb_strtoupper(mb_substr($username,0,1,'UTF-8'),'UTF-8')
         : strtoupper(substr($username,0,1));
     $nav=[
         ['home','/tai-khoan','dashboard','Tổng quan'],
+        ['wheel','/vong-quay','wheel','Vòng quay may mắn'],
+        ['mailbox','/hom-thu','mail','Hòm thư nhân vật'],
         ['profile','/ho-so','user','Hồ sơ'],
         ['characters','/nhan-vat','gamepad','Nhân vật'],
         ['rankings','/bang-xep-hang','trophy','Xếp hạng'],
@@ -167,10 +178,11 @@ function kp_player_head($title,$active,array $user,$withCharacters=false)
     <button type="button" class="portal-nav-toggle" aria-controls="portal-nav-list" aria-expanded="false"><span class="portal-nav-toggle-art" aria-hidden="true"><?= kp_player_icon_art('dashboard') ?></span><span>Danh mục tài khoản</span><span class="portal-toggle-arrow" aria-hidden="true">▾</span></button>
     <nav id="portal-nav-list" class="portal-nav-list" aria-label="Các chức năng tài khoản">
         <?php foreach($nav as $item): ?>
-        <a class="rail-icon<?= $active===$item[0]?' active':'' ?><?= $item[0]==='notifications'&&$unread>0?' has-unread':'' ?>" href="<?= kp_e($item[1]) ?>" title="<?= kp_e($item[3]) ?>"<?= $active===$item[0]?' aria-current="page"':'' ?>>
+        <a class="rail-icon<?= $active===$item[0]?' active':'' ?><?= ($item[0]==='notifications'&&$unread>0)||($item[0]==='mailbox'&&$mailUnclaimed>0)?' has-unread':'' ?>" href="<?= kp_e($item[1]) ?>" title="<?= kp_e($item[3]) ?>"<?= $active===$item[0]?' aria-current="page"':'' ?>>
             <span class="portal-nav-icon" aria-hidden="true"><?= kp_player_icon_art($item[2]) ?></span>
             <span class="portal-nav-label"><?= kp_e($item[3]) ?></span>
             <?php if($item[0]==='notifications'&&$unread>0):?><span class="portal-notice-count" aria-label="<?=$unread?> thông báo chưa đọc"><?=$unread>99?'99+':$unread?></span><?php endif;?>
+            <?php if($item[0]==='mailbox'&&$mailUnclaimed>0):?><span class="portal-notice-count" aria-label="<?=$mailUnclaimed?> quà chờ nhận"><?=$mailUnclaimed>99?'99+':$mailUnclaimed?></span><?php endif;?>
         </a>
         <?php endforeach; ?>
     </nav>

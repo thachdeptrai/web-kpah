@@ -20,6 +20,7 @@ storage/ratelimit/*
 !database/referral_codes.sql
 !database/verify_schema.sql
 !database/giftcode_item_options.sql
+!database/lucky_wheel_and_mailbox.sql
 *.sqlite
 *.sqlite3
 *.db
