@@ -338,4 +338,17 @@
  .kp-home-page .home-featured-event{grid-template-columns:60px minmax(0,1fr);gap:10px;padding:12px}
  .kp-home-page .home-featured-emblem small{font-size:7px}
 }
+/* Pinned update notice card displayed above the weekly event card. */
+.kp-home-page .home-featured-pinned{margin-bottom:14px;border-color:#c6b6f5;background:radial-gradient(ellipse at 0 0,#dfd5ff,transparent 65%),linear-gradient(115deg,#f6f4ff,#eef7ff);box-shadow:0 10px 28px #503ea116}
+.kp-home-page .home-featured-pinned:hover{border-color:#745ce2;box-shadow:0 14px 32px #503ea126}
+.kp-home-page .home-featured-emblem--pinned{border-color:#9e88ee;background:linear-gradient(145deg,#553aa8,#2c1e5e);color:#fff2c6}
+.kp-home-page .home-featured-emblem--pinned strong{font-family:var(--home-display);font-size:23px;font-weight:900;letter-spacing:.05em}
+.kp-home-page .home-featured-label--pinned{color:#5a3ec2}
+.kp-home-page .home-featured-label--pinned i{background:#6d51e0}
+@media(max-width:700px){
+ .kp-home-page .home-featured-emblem--pinned strong{font-size:18px}
+}
+@media(max-width:360px){
+ .kp-home-page .home-featured-emblem--pinned strong{font-size:15px}
+}
 @media(prefers-reduced-motion:reduce){.kp-home-page .home-featured-event{transition:none}}

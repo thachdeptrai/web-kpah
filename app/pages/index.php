@@ -13,6 +13,7 @@ try{
     try{$heroes=array_slice(kp_rankings_fetch('strength'),0,5);}catch(Throwable $e){$metric='Cấp độ';$heroes=array_slice(kp_rankings_fetch('level'),0,5);}
 }catch(Throwable $e){kp_log('không tải được dữ liệu động trang chủ',$e);}
 $events = [
+    ['/tin-tuc#thong-bao-cap-nhat', 'Thông báo cập nhật & chính sách Mod', 'Bảo vệ sân chơi, Anti-VPN, sửa lỗi Mod mới & sự kiện Noel', 'GHIM'],
     ['/tin-tuc#108-luong-son-bac', 'Truy bắt 108 Lương Sơn Bạc', '19h Chủ nhật · 108 bot · Lượng, Xu và Ấn Hắc Thị', 'EV'],
     ['/tin-tuc', 'Tin tức & thông báo', 'Bản tải, giftcode và kênh thông báo', '01'],
     ['/tai-game', 'Tải game', 'Android, Windows, Java và iOS', '02'],
@@ -39,6 +40,15 @@ kp_public_page_start('Trang chủ','home','NGHIỆN KPAH — cổng thông tin, 
     <div class="lp-container">
         <section class="home-featured-news" aria-labelledby="home-featured-title">
             <div class="home-featured-heading"><h2 id="home-featured-title">Tin tức <em>nổi bật</em></h2><a class="home-text-link" href="/tin-tuc">Tất cả tin tức <span aria-hidden="true">↗</span></a></div>
+            <a class="home-featured-event home-featured-pinned" href="/tin-tuc#thong-bao-cap-nhat">
+                <span class="home-featured-emblem home-featured-emblem--pinned" aria-hidden="true"><strong>GHIM</strong><small>CẬP NHẬT</small></span>
+                <div class="home-featured-copy">
+                    <span class="home-featured-label home-featured-label--pinned"><i aria-hidden="true"></i> GHIM ĐẦU TRANG · THÔNG BÁO QUAN TRỌNG</span>
+                    <h3>Cập nhật hệ thống bảo vệ, giao diện, sự kiện &amp; chính sách Mod</h3>
+                    <p>Kiểm tra bản sạch, Anti-VPN, cảnh báo Mod lạ/Tool/Crack, sửa lỗi hiển thị Mod mới, sự kiện Noel &amp; quy định Mod mới / Mod cũ.</p>
+                </div>
+                <span class="home-featured-cta">Đọc thông báo <span aria-hidden="true">↗</span></span>
+            </a>
             <a class="home-featured-event" href="/tin-tuc#108-luong-son-bac">
                 <span class="home-featured-emblem" aria-hidden="true"><strong>108</strong><small>LƯƠNG SƠN</small></span>
                 <div class="home-featured-copy">

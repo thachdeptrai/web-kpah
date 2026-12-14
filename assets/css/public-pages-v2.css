@@ -356,3 +356,17 @@
  .kp-inner-page .ls108-stats>div{padding:13px 20px}
  .kp-inner-page .ls108-article{border-radius:17px}
 }
+
+/* Pinned top-of-page update announcement on /tin-tuc. */
+.kp-inner-page .kp-pinned-section{padding-bottom:0}
+.kp-inner-page .kp-pinned-article{border-color:#d2c4f6;box-shadow:0 16px 46px #4c369814}
+.kp-inner-page .kp-pinned-hero{background:radial-gradient(ellipse at 88% 22%,#d9ccff 0,transparent 50%),linear-gradient(125deg,#eef5ff,#f7f0ff)}
+.kp-inner-page .kp-pinned-kicker{color:#5e3ec7}
+.kp-inner-page .kp-pinned-actions{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:center}
+.kp-inner-page .kp-pinned-emblem{border-color:#9e86ef;background:linear-gradient(145deg,#4f3699,#2b1c5b);color:#fff2c9}
+.kp-inner-page .kp-pinned-emblem strong{font-family:"Baloo 2","Be Vietnam Pro",sans-serif;font-size:clamp(32px,4.2vw,48px);font-weight:900;letter-spacing:.06em;line-height:1.05}
+.kp-inner-page .kp-pinned-warn{border-left-color:#c94c5b;background:#fff5f6;color:#5f2730;margin:0 0 18px}
+.kp-inner-page .kp-pinned-warn .ls108-steps{margin:0}
+.kp-inner-page .kp-pinned-warn .ls108-steps li:last-child{margin-bottom:0}
+.kp-inner-page .kp-pinned-warn a,.kp-inner-page .kp-pinned-sign a{color:#5939bd;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.kp-inner-page .kp-pinned-sign{border-left-color:#6551de;background:#f4f1ff;color:#3d2f6e;margin-top:20px}

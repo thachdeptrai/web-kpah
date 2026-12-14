@@ -2,7 +2,7 @@
 require __DIR__.'/../includes/bootstrap.php';require_once __DIR__.'/../includes/admin_security.php';require_once __DIR__.'/../includes/admin_nav.php';require_once __DIR__.'/../includes/forum_storage.php';
 kp_send_security_headers(true);header('Content-Type: text/html; charset=utf-8');$admin=kp_admin_require('/quan-tri/dang-nhap',['admin']);$csrf=kp_csrf_token();$error='';$notice='';
 $actor=(int)$admin['id'];$broadcastTitle='';$broadcastBody='';$broadcastPath='';
-$broadcastPaths=[''=>'Không đính kèm liên kết','/tin-tuc'=>'Tin tức','/tin-tuc#108-luong-son-bac'=>'Sự kiện 108 Lương Sơn Bạc','/dien-dan'=>'Báo lỗi & góp ý','/diem-tich-luy'=>'Điểm tích lũy','/ho-so'=>'Hồ sơ tài khoản','/giftcode-cua-toi'=>'Giftcode của tôi'];
+$broadcastPaths=[''=>'Không đính kèm liên kết','/tin-tuc'=>'Tin tức','/tin-tuc#thong-bao-cap-nhat'=>'Thông báo cập nhật & chính sách Mod (Ghim)','/tin-tuc#108-luong-son-bac'=>'Sự kiện 108 Lương Sơn Bạc','/dien-dan'=>'Báo lỗi & góp ý','/diem-tich-luy'=>'Điểm tích lũy','/ho-so'=>'Hồ sơ tài khoản','/giftcode-cua-toi'=>'Giftcode của tôi'];
 $flash=$_SESSION['kp_admin_broadcast_flash']??null;unset($_SESSION['kp_admin_broadcast_flash']);
 if(is_array($flash)&&(int)($flash['actor']??0)===$actor)$notice=(string)$flash['message'];
 if(($_SERVER['REQUEST_METHOD']??'')==='POST'){

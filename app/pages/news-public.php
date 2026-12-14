@@ -4,6 +4,49 @@ kp_send_security_headers(true); header('Content-Type: text/html; charset=utf-8')
 $items=[['violet','CỘNG ĐỒNG','Thông báo trong nhóm Zalo','Theo dõi nhóm để xem thông báo và trao đổi với người chơi.','/cong-dong'],['cyan','BẢN TẢI',$ready>0?$ready.' nền tảng đang mở tải':'Chưa có bản tải','Xem bản cài đặt dành cho Android, Windows, Java và iOS.','/tai-game'],['rose','GIFTCODE',$codes?count($codes).' giftcode công khai':'Chưa có giftcode công khai',$codes?'Xem phần thưởng, số lượt còn lại và sao chép mã.':'Kiểm tra lại danh sách khi có thông báo phát mã.','/giftcode']];
 kp_public_page_start('Tin tức','news','Tin nổi bật và cập nhật mới nhất từ NGHIỆN KPAH.'); kp_public_page_hero('TIN TỨC','Thông tin & <em>cập nhật</em>','Theo dõi sự kiện, bản tải, giftcode và thông báo cộng đồng.','◉');
 ?>
+<section class="lp-section lp-inner-content ls108-section kp-pinned-section" id="thong-bao-cap-nhat" aria-labelledby="pinned-update-title">
+<div class="lp-container"><article class="ls108-article kp-pinned-article">
+<header class="ls108-hero kp-pinned-hero">
+<div class="ls108-intro"><span class="lp-section-kicker kp-pinned-kicker">GHIM ĐẦU TRANG · THÔNG BÁO QUAN TRỌNG · NGHIỆN KPAH</span>
+<h2 id="pinned-update-title">Cập nhật hệ thống bảo vệ, giao diện, sự kiện &amp; chính sách Mod</h2>
+<p>Chào toàn thể anh em NGHIỆN KPAH. Để sân chơi ngày càng ổn định, mượt mà và công bằng hơn cho tất cả mọi người, máy chủ triển khai đợt nâng cấp toàn diện về hệ thống bảo vệ, giao diện, sửa lỗi hiển thị trên bản Mod mới, sự kiện Noel cùng quy định rõ ràng giữa Mod mới và Mod cũ.</p>
+<div class="kp-pinned-actions"><a class="lp-inline-link" href="#pinned-update-body">Đọc chi tiết thông báo ↓</a><a class="lp-inline-link" href="/tai-game">Tải bản chính thức ↗</a></div></div>
+<div class="ls108-emblem kp-pinned-emblem" aria-hidden="true"><strong>GHIM</strong><span>THÔNG BÁO MỚI</span></div>
+</header>
+<div class="ls108-stats kp-pinned-stats"><div><strong>Bảo vệ sân chơi</strong><span>Kiểm tra bản sạch &amp; Anti-VPN</span></div><div><strong>Giao diện &amp; Sự kiện</strong><span>Cây Thông Noel &amp; 3 Thú Cưỡi Mới</span></div><div><strong>Chính sách Mod</strong><span>Mod mới cập nhật liên tục · Mod cũ giữ nguyên</span></div></div>
+<div class="ls108-body" id="pinned-update-body">
+<h3>01. Nâng cấp hệ thống bảo vệ sân chơi công bằng</h3>
+<ul class="ls108-steps">
+<li><strong>Kiểm tra bản game nguyên bản (Chống cài cắm chức năng lạ):</strong> Hệ thống sẽ tự động kiểm tra để đảm bảo bản game anh em đang chơi là bản sạch, nguyên gốc từ NGHIỆN KPAH, không bị gắn thêm tiện ích ngoài luồng hay can thiệp trái phép vào trò chơi. Mục đích duy nhất là giữ công bằng tuyệt đối cho anh em cày cuốc chân chính.</li>
+<li><strong>Lọc kết nối mạng ảo (Anti-VPN / Proxy):</strong> Giúp ngăn chặn tình trạng lợi dụng phần mềm đổi địa chỉ mạng ảo để lách giới hạn tài khoản, kéo hàng loạt tài khoản phá game, gây nghẽn mạng hoặc tấn công làm giật lag máy chủ. Nhờ đó đường truyền ổn định hơn và vào game mượt hơn cho toàn bộ người chơi.</li>
+</ul>
+<div class="ls108-note"><strong>Lưu ý kết nối:</strong> Anh em đang bật các ứng dụng đổi mạng / mạng ảo (VPN, Proxy, 1.1.1.1...) nếu thấy không vào được game thì chỉ cần <strong>tắt đi rồi vào lại bằng WiFi / 4G bình thường</strong>. Anh em ở nước ngoài dùng mạng thật vẫn chơi hoàn toàn bình thường.</div>
+
+<h3>02. Cảnh báo nghiêm khắc: Mod lạ — Tool — Crack Mod</h3>
+<div class="ls108-note kp-pinned-warn">
+<ul class="ls108-steps">
+<li><strong>Tuyệt đối KHÔNG dùng bản Mod lạ</strong> trôi nổi ngoài nguồn chính thức tại <a href="/tai-game">nghienkpah.io.vn</a> — vừa dễ bị khóa tài khoản, vừa có nguy cơ bị kẻ gian đánh cắp mật khẩu hoặc đồ đạc.</li>
+<li><strong>Nghiêm cấm sử dụng Tool ngoài luồng</strong> can thiệp vào quá trình chơi game.</li>
+<li><strong>Nghiêm cấm hành vi chỉnh sửa, bẻ khóa (crack) bản Mod:</strong> Mọi hành vi cố tình mổ xẻ, sửa tệp hay sử dụng bản đã bị can thiệp sẽ bị hệ thống tự động phát hiện và xử lý khóa tài khoản nghiêm khắc (không hỗ trợ khiếu nại mở khóa).</li>
+</ul>
+</div>
+
+<h3>03. Nâng cấp giao diện tổng thể, sửa lỗi hiển thị &amp; Sự kiện mới</h3>
+<ul class="ls108-steps">
+<li><strong>Nâng cấp giao diện tổng thể:</strong> Làm mới diện mạo tổng thể, thay logo màn hình đăng nhập mới, tối ưu hiển thị gọn gàng và mượt mà hơn khi trải nghiệm.</li>
+<li><strong>Khắc phục các lỗi hiển thị &amp; thao tác trên Mod mới:</strong> Sửa lỗi đè ô trang bị giữa chổi và thú cưỡi (trả lại đúng vị trí xem thông tin thú cưỡi), sửa lỗi mất viền trắng khi chọn vật phẩm trong hành trang, sửa lỗi bị nhảy vị trí về khu vực chuyển tab khi sử dụng vật phẩm, đồng thời khôi phục lại kiểu chữ truyền thống sắc nét, dễ đọc và quen mắt.</li>
+<li><strong>Sự kiện Trang trí Cây Thông Noel:</strong> Mở 2 mốc <b>Trang trí thường</b> và <b>Trang trí cao cấp</b>. Anh em thu thập <strong>Quả Châu</strong> khi đánh quái và <strong>Hoa Tuyết</strong> khi săn <strong>Thủ Lĩnh</strong> hoặc hoàn thành vận tiêu để nhận nhiều phần thưởng giá trị: EXP lớn, Lượng không khóa, Phi Phong, Xa Tiêu Lệnh, Hộ Vệ Lệnh, Ngọc Rồng, Dơi 20% tấn công, thời trang Noel...</li>
+<li><strong>Bổ sung 3 thú cưỡi mới:</strong> <strong>Đại Bạch Thử</strong>, <strong>Phượng Hoàng Đa Sắc</strong> và <strong>Đại Bàng Đa Sắc</strong> (hỗ trợ nâng cấp và cho ăn đầy đủ).</li>
+</ul>
+
+<h3>04. Quy định giữa Mod mới &amp; Mod cũ</h3>
+<ul class="ls108-steps">
+<li><strong>Mod mới (Bản chính thức — Khuyên dùng):</strong> Được cập nhật liên tục (sửa lỗi hiển thị, tối ưu độ mượt, bổ sung tính năng và thông báo cập nhật thuận tiện). Anh em nên dùng bản mới để có trải nghiệm tốt nhất.</li>
+<li><strong>Mod cũ:</strong> <strong>Không sửa các lỗi hiển thị mới</strong>, chỉ giữ nguyên để đảm bảo các chức năng cũ cho anh em đã quen tay. <strong>Không cập nhật thêm cho Mod cũ</strong> (trừ khi nào quản trị viên muốn cập nhật thêm).</li>
+<li><strong>Về các phiên bản cũ đang sử dụng:</strong> Anh em vẫn có thể tiếp tục dùng phiên bản cũ để vào game bình thường <strong>cho đến khi có đợt bắt buộc phải nâng phiên bản</strong>. Khi bắt buộc nâng lên bản mới, hệ thống sẽ <strong>gửi thông báo trực tiếp ngay trong bản Mod cũ</strong> để anh em biết và tải bản mới kịp thời.</li>
+</ul>
+<div class="ls108-note kp-pinned-sign"><strong>— Đội ngũ IT 1 người thân gửi ae NGHIỆN KPAH —</strong><br>Tải bản chính thức tại <a href="/tai-game">trang Tải game</a> và theo dõi thêm thông báo tại <a href="/cong-dong">nhóm cộng đồng</a>. Chúc anh em chơi game vui vẻ và đón sự kiện thật rực rỡ!</div>
+</div></article></div></section>
 <section class="lp-section lp-inner-content ls108-section" id="108-luong-son-bac" aria-labelledby="ls108-title">
 <div class="lp-container"><article class="ls108-article">
 <header class="ls108-hero">
