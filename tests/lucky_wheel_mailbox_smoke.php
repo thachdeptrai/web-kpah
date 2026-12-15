@@ -90,7 +90,7 @@ lwm_ok($equipReward['item_id'] === 616 && $equipReward['item_days'] === 7 && $eq
 
 // 7. 3-UI Wheel, CSP cleanliness & security guard assertions
 $wheelPage = (string) file_get_contents(KP_ROOT . '/app/pages/lucky-wheel.php');
-foreach (['data-wheel-mode="matrix"', 'data-wheel-mode="circle"', 'data-wheel-mode="strip"', 'id="mw-sound-toggle"'] as $modeAttr) {
+foreach (['data-wheel-mode="matrix"', 'data-wheel-mode="circle"', 'data-wheel-mode="strip"', 'id="mw-sound-toggle"', 'data-demo-trigger="1"', 'data-demo-trigger="10"'] as $modeAttr) {
     lwm_ok(strpos($wheelPage, $modeAttr) !== false, 'lucky wheel exposes UI control ' . $modeAttr);
 }
 lwm_ok(strpos($wheelPage, '<link rel="stylesheet"') === false, 'lucky wheel CSS is loaded in <head>, not <body>');

@@ -91,13 +91,23 @@
     });
   });
 
-  // 3. Spin triggers (x1 / x10 / hub)
+  // 3. Spin triggers (real x1 / x10 / hub)
   var triggers = document.querySelectorAll('[data-spin-trigger]');
   triggers.forEach(function (btn) {
     btn.addEventListener('click', function () {
       audio.unlock();
       var cnt = parseInt(btn.getAttribute('data-spin-trigger') || '1', 10) === 10 ? 10 : 1;
       handleSpin(cnt);
+    });
+  });
+
+  // 4. Free Demo triggers (client-only, zero DB/Point/mail impact, exact Admin odds)
+  var demoTriggers = document.querySelectorAll('[data-demo-trigger]');
+  demoTriggers.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      audio.unlock();
+      var cnt = parseInt(btn.getAttribute('data-demo-trigger') || '1', 10) === 10 ? 10 : 1;
+      handleDemoSpin(cnt);
     });
   });
 
@@ -431,8 +441,103 @@
     document.querySelectorAll('[data-spin-trigger]').forEach(function (b) {
       b.disabled = busy;
     });
+    document.querySelectorAll('[data-demo-trigger]').forEach(function (b) {
+      b.disabled = busy;
+    });
     var st = document.getElementById('mw-status-line');
     if (st && message) st.textContent = message;
+  }
+
+  function randomInt1To1M() {
+    if (window.crypto && window.crypto.getRandomValues) {
+      var arr = new Uint32Array(1);
+      window.crypto.getRandomValues(arr);
+      return (arr[0] % 1000000) + 1;
+    }
+    return Math.floor(Math.random() * 1000000) + 1;
+  }
+
+  /**
+   * Simulates a single demo roll purely on the client using the EXACT Admin-configured
+   * `microUnits` and `missUnits` from `kp_wheel_compute_odds`. Never calls any API or saves data.
+   */
+  function rollOneDemoOutcome(batchIndex) {
+    var missUnits = typeof state.missUnits === 'number'
+      ? Math.max(0, Math.min(1000000, Math.round(state.missUnits)))
+      : Math.max(0, Math.min(1000000, Math.round((state.missPercent || 80) * 10000)));
+    var roll = randomInt1To1M();
+    if (roll > missUnits) {
+      var cursor = missUnits;
+      for (var i = 0; i < prizes.length; i++) {
+        var p = prizes[i];
+        var units = typeof p.microUnits === 'number'
+          ? Math.max(0, Math.round(p.microUnits))
+          : (p.inStock === false ? 0 : Math.max(0, Math.round((p.percent || 0) * 10000)));
+        if (units <= 0) continue;
+        cursor += units;
+        if (roll <= cursor) {
+          return {
+            index: batchIndex,
+            is_win: true,
+            prize_id: p.id,
+            title: p.title,
+            rarity: p.rarity,
+            icon_url: p.icon || '',
+            mail_id: null
+          };
+        }
+      }
+    }
+    return {
+      index: batchIndex,
+      is_win: false,
+      prize_id: null,
+      title: 'Chúc bạn may mắn lần sau',
+      rarity: 'miss',
+      icon_url: '',
+      mail_id: null
+    };
+  }
+
+  function handleDemoSpin(spinCount) {
+    if (spinning) return;
+    var results = [];
+    for (var i = 0; i < spinCount; i++) {
+      results.push(rollOneDemoOutcome(i));
+    }
+    var featured = pickFeaturedOutcome(results);
+    var skip = reducedMotion || !!(document.getElementById('mw-skip-anim') && document.getElementById('mw-skip-anim').checked);
+
+    if (skip || !featured) {
+      finishDemoSpin(results, featured);
+      return;
+    }
+
+    setBusy(true, '[CHƠI THỬ] Đang quay thử miễn phí cho vui (không lưu dữ liệu & không nhận quà)...');
+    audio.playSpinLaunch();
+
+    if (currentMode === 'matrix') {
+      var targetMatrixIdx = findSlotIndexForOutcome(matrixDeck, featured);
+      animateMatrix(targetMatrixIdx, function () { finishDemoSpin(results, featured); });
+    } else if (currentMode === 'circle') {
+      var targetCircleIdx = findSlotIndexForOutcome(circleDeck, featured);
+      animateCircle(targetCircleIdx, function () { finishDemoSpin(results, featured); });
+    } else {
+      animateStrip(featured, function () { finishDemoSpin(results, featured); });
+    }
+  }
+
+  function finishDemoSpin(results, featured) {
+    var wins = results.filter(function (r) { return r.is_win; });
+    var bestRarity = featured && featured.is_win ? featured.rarity : 'miss';
+    audio.playResultStinger(bestRarity, wins.length > 0);
+
+    setBusy(false, wins.length > 0
+      ? ('[CHƠI THỬ] Trúng thử ' + wins.length + '/' + results.length + ' món cho vui mắt (không lưu & không gửi Hòm thư).')
+      : '[CHƠI THỬ] Trượt rồi! Nhấn Chơi thử lại miễn phí hoặc Quay thật để nhận quà.');
+
+    // Never touch Point balance, mailbox badge, personal history, or server Hall of Fame!
+    openResultModal(results, wins.length, '', true);
   }
 
   function handleSpin(spinCount) {
@@ -671,7 +776,7 @@
       : 'Chúc bạn may mắn lần sau! Hãy thử lại vận may nhé.');
 
     prependHistoryAndFame(results, charText);
-    openResultModal(results, wins.length, charText);
+    openResultModal(results, wins.length, charText, false);
   }
 
   function prependHistoryAndFame(results, charName) {
@@ -725,16 +830,32 @@
     }
   }
 
-  function openResultModal(results, winCount, charName) {
+  function openResultModal(results, winCount, charName, isDemo) {
     var modal = document.getElementById('mw-result-modal');
     var grid = document.getElementById('mw-result-grid');
+    var kicker = document.getElementById('mw-result-kicker');
     var title = document.getElementById('mw-result-title');
     var note = document.getElementById('mw-result-note');
+    var mailLink = document.getElementById('mw-result-mail-link');
     if (!modal || !grid) return;
 
-    title.textContent = winCount > 0
-      ? ('Chúc mừng trúng ' + winCount + '/' + results.length + ' phần quà!')
-      : 'Chúc bạn may mắn lần sau!';
+    if (kicker) {
+      kicker.textContent = isDemo ? 'CHẾ ĐỘ CHƠI THỬ · CHỈ XEM CHO VUI' : 'KẾT QUẢ LƯỢT QUAY';
+      kicker.classList.toggle('is-demo', !!isDemo);
+    }
+    if (mailLink) {
+      mailLink.hidden = !!isDemo;
+    }
+
+    if (isDemo) {
+      title.textContent = winCount > 0
+        ? ('[Chơi thử] Trúng ' + winCount + '/' + results.length + ' phần quà!')
+        : '[Chơi thử] Chúc bạn may mắn lần sau!';
+    } else {
+      title.textContent = winCount > 0
+        ? ('Chúc mừng trúng ' + winCount + '/' + results.length + ' phần quà!')
+        : 'Chúc bạn may mắn lần sau!';
+    }
     while (grid.firstChild) grid.removeChild(grid.firstChild);
 
     results.forEach(function (r) {
@@ -761,9 +882,13 @@
       grid.appendChild(card);
     });
 
-    note.textContent = winCount > 0
-      ? ('Quà đã được gửi vào Hòm thư của nhân vật ' + charName + '. Vào game → Bản thân → Khác → Hòm thư (hoặc chat /thu) để nhận vào túi!')
-      : 'Đừng nản chí, các mốc vật phẩm hiếm Vàng · Đỏ vẫn đang chờ chủ nhân!';
+    if (isDemo) {
+      note.textContent = 'Đây là lượt CHƠI THỬ miễn phí theo đúng danh sách & tỉ lệ Admin cài đặt — không tốn Point, không lưu dữ liệu và không nhận vật phẩm vào Hòm thư.';
+    } else {
+      note.textContent = winCount > 0
+        ? ('Quà đã được gửi vào Hòm thư của nhân vật ' + charName + '. Vào game → Bản thân → Khác → Hòm thư (hoặc chat /thu) để nhận vào túi!')
+        : 'Đừng nản chí, các mốc vật phẩm hiếm Vàng · Đỏ vẫn đang chờ chủ nhân!';
+    }
 
     showModal(modal);
   }

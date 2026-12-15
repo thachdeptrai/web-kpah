@@ -84,6 +84,7 @@ foreach ($odds['prizes'] as $p) {
         'icon' => (string) ($p['icon_url'] ?? ''),
         'kind' => (string) ($p['reward_kind'] ?? ''),
         'percent' => (float) ($p['percent'] ?? 0),
+        'microUnits' => (int) ($p['micro_units'] ?? 0),
         'inStock' => !empty($p['in_stock']),
         'stock' => $p['stock'] !== null ? (int) $p['stock'] : null,
     ];
@@ -99,6 +100,7 @@ $wheelPayload = [
     'costX1' => (int) ($config['cost_x1'] ?? 10),
     'costX10' => (int) ($config['cost_x10'] ?? 90),
     'missPercent' => (float) ($odds['miss_percent'] ?? 80),
+    'missUnits' => (int) ($odds['miss_units'] ?? 800000),
     'prizes' => $clientPrizes,
 ];
 
@@ -236,7 +238,20 @@ if ($isLoggedIn) {
                         <small><?= number_format((int) $config['cost_x10'], 0, ',', '.') ?> Point</small>
                     </button>
                 </div>
-                <p class="mw-status-line" id="mw-status-line" role="status" aria-live="polite">Chọn giao diện bàn quay bạn thích và nhấn Quay để bắt đầu.</p>
+                <div class="mw-demo-dock" aria-label="Chế độ chơi thử miễn phí">
+                    <span class="mw-demo-label">CHƠI THỬ CHO VUI · ĐÚNG TỈ LỆ ADMIN · KHÔNG TỐN POINT &amp; KHÔNG NHẬN QUÀ</span>
+                    <div class="mw-demo-actions">
+                        <button type="button" class="mw-demo-btn" data-demo-trigger="1">
+                            <span>Chơi thử ×1</span>
+                            <small>Miễn phí</small>
+                        </button>
+                        <button type="button" class="mw-demo-btn mw-demo-btn--x10" data-demo-trigger="10">
+                            <span>Chơi thử ×10</span>
+                            <small>Miễn phí</small>
+                        </button>
+                    </div>
+                </div>
+                <p class="mw-status-line" id="mw-status-line" role="status" aria-live="polite">Chọn giao diện bàn quay bạn thích, nhấn Quay thật hoặc Chơi thử miễn phí.</p>
             <?php endif; ?>
         </div>
     </section>

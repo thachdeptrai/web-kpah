@@ -123,6 +123,7 @@ function makeEl(tag, id, canvasTexts) {
       icon: '/res/images_gem/' + i + '.png',
       kind: 'gem',
       percent: 1.1,
+      microUnits: i === 18 ? 0 : 11000,
       inStock: i !== 18,
       stock: i === 18 ? 0 : null
     });
@@ -139,6 +140,7 @@ function makeEl(tag, id, canvasTexts) {
     costX1: 10,
     costX10: 90,
     missPercent: 80,
+    missUnits: 813000,
     prizes: eighteenPrizes
   });
 
@@ -169,9 +171,11 @@ function makeEl(tag, id, canvasTexts) {
   const fameEl = register('div', 'mw-fame-list');
   const modal = register('div', 'mw-result-modal');
   modal.setAttribute('hidden', 'hidden');
-  register('div', 'mw-result-grid');
-  register('h3', 'mw-result-title');
-  register('p', 'mw-result-note');
+  const resultGrid = register('div', 'mw-result-grid');
+  const resultKicker = register('span', 'mw-result-kicker');
+  const resultTitle = register('h3', 'mw-result-title');
+  const resultNote = register('p', 'mw-result-note');
+  const resultMailLink = register('a', 'mw-result-mail-link');
 
   const btnMatrix = makeEl('button'); btnMatrix.setAttribute('data-wheel-mode', 'matrix');
   const btnCircle = makeEl('button'); btnCircle.setAttribute('data-wheel-mode', 'circle');
@@ -180,6 +184,7 @@ function makeEl(tag, id, canvasTexts) {
   const stCircle = makeEl('div'); stCircle.setAttribute('data-wheel-stage', 'circle');
   const stStrip = makeEl('div'); stStrip.setAttribute('data-wheel-stage', 'strip');
   const spinX1 = makeEl('button'); spinX1.setAttribute('data-spin-trigger', '1');
+  const demoX10 = makeEl('button'); demoX10.setAttribute('data-demo-trigger', '10');
 
   let oscStartedCount = 0;
   const storage = {};
@@ -260,6 +265,7 @@ function makeEl(tag, id, canvasTexts) {
       if (sel === '[data-wheel-mode]') return [btnMatrix, btnCircle, btnStrip];
       if (sel === '[data-wheel-stage]') return [stMatrix, stCircle, stStrip];
       if (sel === '[data-spin-trigger]') return [spinX1];
+      if (sel === '[data-demo-trigger]') return [demoX10];
       return [];
     }
   };
@@ -335,6 +341,25 @@ function makeEl(tag, id, canvasTexts) {
   assert.equal(soundBtn.getAttribute('aria-pressed'), 'true', 'Clicking sound toggle again unmutes audio');
   assert.equal(storage.kp_wheel_sound_muted, '0');
   assert.ok(oscStartedCount > mutedBaseline, 'Unmuting plays subtle confirmation chime');
+
+  // Verify Free Demo x10 mode: ZERO API fetch, ZERO Point/mail/history/fame writes, uses exact Admin prize odds!
+  const fetchBeforeDemo = fetchCalls;
+  const histBeforeDemo = histEl.children.length;
+  const fameBeforeDemo = fameEl.children.length;
+  const balBeforeDemo = balEl.textContent;
+  const badgeBeforeDemo = mailBadge.textContent;
+
+  demoX10.trigger('click');
+  assert.equal(fetchCalls, fetchBeforeDemo, 'Demo spin must NEVER call /api/lucky-wheel-spin');
+  assert.equal(resultGrid.children.length, 10, 'Demo x10 renders 10 simulated roll cards');
+  assert.equal(histEl.children.length, histBeforeDemo, 'Demo spin must NOT pollute personal history');
+  assert.equal(fameEl.children.length, fameBeforeDemo, 'Demo spin must NOT pollute server Hall of Fame');
+  assert.equal(balEl.textContent, balBeforeDemo, 'Demo spin must NOT touch Point balance');
+  assert.equal(mailBadge.textContent, badgeBeforeDemo, 'Demo spin must NOT touch mailbox count');
+  assert.ok(resultTitle.textContent.includes('[Chơi thử]'), 'Demo modal clearly displays [Chơi thử]');
+  assert.ok(resultKicker.className.includes('is-demo'), 'Demo kicker highlights demo mode');
+  assert.equal(resultMailLink.hidden, true, 'Demo modal hides Xem Hòm Thư Web link');
+  assert.ok(resultNote.textContent.includes('CHƠI THỬ'), 'Demo modal clarifies zero real items granted');
 }
 
 // 2. Execute admin-reward-picker.js through % sum validation & data-confirm cancel
