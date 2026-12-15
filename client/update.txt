@@ -1,6 +1,6 @@
 # Nghien Promax Auto-Update Manifest (upload to http://nghienkpah.io.vn/client/update.txt)
-jar_ver=1.0.8
-jar_force=1
-jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.8.jar
-jar_note=Tang cuong bao mat Anti-Inject, Anti-Proxy va chong fake IP da tai khoan
+jar_ver=1.0.10
+jar_force=0
+jar_url=http://nghienkpah.io.vn/client/NghienPromax_1.0.10.jar
+jar_note=Cap nhat ban moi on dinh & bao mat
 res_ver=2
