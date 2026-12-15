@@ -962,7 +962,7 @@
     });
 
     if (isDemo) {
-      note.textContent = 'Đây là lượt CHƠI THỬ giải trí xem hiệu ứng nổ hũ (tỉ lệ mô phỏng vui, khác tỉ lệ quay thật công khai ở mục Tỉ lệ %) — không tốn Point, không lưu dữ liệu và không nhận vật phẩm vào Hòm thư.';
+      note.textContent = 'Đây là lượt CHƠI THỬ giải trí xem hiệu ứng nổ hũ — không tốn Point, không lưu dữ liệu và không nhận vật phẩm vào Hòm thư.';
     } else {
       note.textContent = winCount > 0
         ? ('Quà đã được gửi vào Hòm thư của nhân vật ' + charName + '. Vào game → Bản thân → Khác → Hòm thư (hoặc chat /thu) để nhận vào túi!')
