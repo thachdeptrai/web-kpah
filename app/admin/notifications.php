@@ -230,7 +230,7 @@ $sections = [
         array_slice($cards, 0, 100),
         static fn($x) => '#' . strtoupper(substr((string) ($x['id'] ?? ''), 0, 10)) . ' · ' . ($x['status'] ?? ''),
         static fn($x) => ($x['username'] ?? '') . ' · ' . number_format((int) ($x['amount'] ?? 0), 0, ',', '.') . 'đ',
-        static fn($x) => (string) ($x['created_at'] ?? ''),
+        static fn($x) => is_numeric($x['created_at'] ?? '') ? date('Y-m-d H:i', (int) $x['created_at']) : (string) ($x['created_at'] ?? ''),
     ],
     [
         'wallet',
@@ -239,7 +239,7 @@ $sections = [
         array_slice($wallet, 0, 100),
         static fn($x) => '#' . strtoupper(substr((string) ($x['id'] ?? ''), 0, 10)) . ' · ' . ($x['status'] ?? ''),
         static fn($x) => ($x['username'] ?? 'Tài khoản') . ' · ' . number_format((int) ($x['amount_vnd'] ?? 0), 0, ',', '.') . 'đ',
-        static fn($x) => (string) ($x['created_at'] ?? ''),
+        static fn($x) => is_numeric($x['created_at'] ?? '') ? date('Y-m-d H:i', (int) $x['created_at']) : (string) ($x['created_at'] ?? ''),
     ],
 ];
 
@@ -440,7 +440,8 @@ $totalPending = (int) ($attention['total'] ?? 0);
                   ? (string) $x['link_path']
                   : '/quan-tri/thong-bao';
               $hasLink = $safeHref !== '/quan-tri/thong-bao';
-              $searchBlob = mb_strtolower($x['title'] . ' ' . $x['body'] . ' ' . $adminCategoryLabels[$cat], 'UTF-8');
+              $rawSearch = $x['title'] . ' ' . $x['body'] . ' ' . $adminCategoryLabels[$cat];
+              $searchBlob = function_exists('mb_strtolower') ? mb_strtolower($rawSearch, 'UTF-8') : strtolower($rawSearch);
             ?>
             <a class="an-inbox-item <?= $isUnread ? 'is-unread' : 'is-read' ?> an-cat-<?= kp_e($cat) ?>"
                href="<?= kp_e($safeHref) ?>"
@@ -502,7 +503,7 @@ $totalPending = (int) ($attention['total'] ?? 0);
         <label class="an-field">
           <span class="an-field-head">
             <span>Tiêu đề</span>
-            <small class="an-char-count" id="an-title-count"><?= mb_strlen($broadcastTitle, 'UTF-8') ?>/120</small>
+            <small class="an-char-count" id="an-title-count"><?= function_exists('mb_strlen') ? mb_strlen($broadcastTitle, 'UTF-8') : strlen($broadcastTitle) ?>/120</small>
           </span>
           <input name="title" id="an-bc-title" maxlength="120" required placeholder="Ví dụ: Sự kiện Chủ nhật nhận quà lớn" value="<?= kp_e($broadcastTitle) ?>">
         </label>
@@ -510,7 +511,7 @@ $totalPending = (int) ($attention['total'] ?? 0);
         <label class="an-field">
           <span class="an-field-head">
             <span>Nội dung</span>
-            <small class="an-char-count" id="an-body-count"><?= mb_strlen($broadcastBody, 'UTF-8') ?>/500</small>
+            <small class="an-char-count" id="an-body-count"><?= function_exists('mb_strlen') ? mb_strlen($broadcastBody, 'UTF-8') : strlen($broadcastBody) ?>/500</small>
           </span>
           <textarea name="body" id="an-bc-body" rows="5" maxlength="500" required placeholder="Nhập nội dung thông báo rõ ràng, ngắn gọn cho người chơi..."><?= kp_e($broadcastBody) ?></textarea>
         </label>

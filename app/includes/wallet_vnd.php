@@ -160,6 +160,7 @@ function kp_vnd_exchange(int $userId,int $charId,string $currency,int $amount,st
         $before=kp_vnd_current($db,$userId);
         if($before<$amount)throw new RuntimeException('Ví VNĐ không đủ để đổi mốc.');
         $units=(int)$pkg[$amount][$currency];
+        if($units<1 || $units>1000000000)throw new RuntimeException('Số Lượng quy đổi không hợp lệ.');
 
         // Verify kpah_mail is available BEFORE mutating MyISAM team_user.vnd.
         require_once __DIR__.'/mailbox.php';

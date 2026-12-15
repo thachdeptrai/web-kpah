@@ -197,7 +197,8 @@ kp_player_head('Thông báo', 'notifications', $user);
                   $category = (string) $r['_cat'];
                   $isUnread = (int) $r['is_read'] === 0;
                   $hasSafeLink = kp_center_safe_path((string) $r['link_path']) && (string) $r['link_path'] !== '';
-                  $searchText = mb_strtolower(((string) $r['title']) . ' ' . ((string) $r['body']) . ' ' . $categoryLabels[$category], 'UTF-8');
+                  $rawSearch = ((string) $r['title']) . ' ' . ((string) $r['body']) . ' ' . $categoryLabels[$category];
+                  $searchText = function_exists('mb_strtolower') ? mb_strtolower($rawSearch, 'UTF-8') : strtolower($rawSearch);
                 ?>
                 <article class="uc-record uc-record--notification <?= (int)$r['is_read']===0?'uc-unread':'uc-read'?> pn-card pn-cat-<?= kp_e($category) ?>"
                          data-pn-item="1"

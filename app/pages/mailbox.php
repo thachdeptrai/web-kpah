@@ -49,7 +49,10 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
             header('Location: /hom-thu' . ($qs ? ('?' . http_build_query($qs)) : ''), true, 303);
             exit;
         } catch (Throwable $e) {
-            $error = $e->getMessage();
+            kp_log('web mailbox action error uid=' . $userId, $e);
+            $error = (!($e instanceof PDOException) && ($e instanceof RuntimeException || $e instanceof InvalidArgumentException))
+                ? $e->getMessage()
+                : 'Không thể thực hiện thao tác trên Hòm thư lúc này. Vui lòng thử lại sau.';
         }
     }
 }
