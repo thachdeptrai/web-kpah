@@ -97,10 +97,10 @@ for platform in ('Android','Windows','Java / JAR','iPhone / iPad'):
 check('lp-download-card' in download_body,'download cards render on dedicated page')
 for public_path in ('/gioi-thieu','/giftcode','/tin-tuc','/cong-dong'):
     clean_page(guest,public_path)
-for path in ['/tai-khoan','/ho-so','/nhan-vat','/bang-xep-hang','/nap','/nap-the','/nap-ngan-hang','/lich-su-nap','/top-nap','/vi-vnd','/diem-tich-luy']:
+for path in ['/tai-khoan','/ho-so','/nhan-vat','/bang-xep-hang','/nap','/nap-the','/nap-ngan-hang','/lich-su-nap','/top-nap','/vi-vnd','/diem-tich-luy','/shop-combo']:
     status,h,b=guest.request(path)
     check(status==302 and h.get('Location','').startswith('/dang-nhap'),'guest login guard '+path)
-for path in ['/quan-tri','/quan-tri/diem-nong-dan/lich-su?id=202','/quan-tri/tai-game','/quan-tri/diem-nong-dan','/quan-tri/ma-gioi-thieu','/quan-tri/nap','/quan-tri/ty-le','/quan-tri/cong-tai-nguyen','/quan-tri/cong-vnd','/quan-tri/cong-tong-nap','/quan-tri/doi-soat','/quan-tri/tai-khoan-key']:
+for path in ['/quan-tri','/quan-tri/diem-nong-dan/lich-su?id=202','/quan-tri/tai-game','/quan-tri/diem-nong-dan','/quan-tri/ma-gioi-thieu','/quan-tri/nap','/quan-tri/ty-le','/quan-tri/cong-tai-nguyen','/quan-tri/cong-vnd','/quan-tri/cong-tong-nap','/quan-tri/doi-soat','/quan-tri/tai-khoan-key','/quan-tri/shop-combo']:
     status,h,b=guest.request(path)
     check(status==302 and h.get('Location')=='/quan-tri/dang-nhap','admin guard '+path)
 check(guest.request('/tai-game/tep?nen-tang=android')[0]==404,'disabled download returns 404')

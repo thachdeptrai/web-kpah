@@ -34,11 +34,28 @@ cb_ok(($routes['routes']['/quan-tri/shop-combo']['scope'] ?? '') === 'admin', '/
 $qualified = kp_combo_sql("SELECT * FROM kp_combo_packages WHERE title <> 'FROM kp_combo_orders'", 'kpah_points');
 cb_ok(strpos($qualified, 'FROM `kpah_points`.`kp_combo_packages`') !== false, 'kp_combo_sql qualifies table name into kpah_points');
 cb_ok(strpos($qualified, "'FROM kp_combo_orders'") !== false, 'kp_combo_sql never rewrites SQL string literals');
+cb_ok(strpos(kp_combo_sql('INSERT INTO kp_combo_orders (id) VALUES (1)', 'kpah_points'), 'INTO `kpah_points`.`kp_combo_orders`') !== false, 'kp_combo_sql qualifies INSERT INTO');
+cb_ok(strpos(kp_combo_sql('UPDATE kp_combo_packages SET stock = 1', 'kpah_points'), 'UPDATE `kpah_points`.`kp_combo_packages`') !== false, 'kp_combo_sql qualifies UPDATE');
+cb_ok(strpos(kp_combo_sql('DELETE FROM kp_combo_packages WHERE id = 1', 'kpah_points'), 'FROM `kpah_points`.`kp_combo_packages`') !== false, 'kp_combo_sql qualifies DELETE FROM');
+cb_ok(strpos(kp_combo_sql('CREATE TABLE IF NOT EXISTS kp_combo_orders (id INT)', 'kpah_points'), 'TABLE IF NOT EXISTS `kpah_points`.`kp_combo_orders`') !== false, 'kp_combo_sql qualifies CREATE TABLE IF NOT EXISTS');
+cb_ok(strpos(kp_combo_sql("SHOW TABLES LIKE 'kp_combo_packages'", 'kpah_points'), "TABLE_SCHEMA='kpah_points'") !== false, 'kp_combo_sql rewrites SHOW TABLES LIKE to information_schema');
+$threw = false;
+try { kp_combo_sql('SELECT * FROM kp_combo_packages', 'kpah_points; DROP TABLE x'); } catch (InvalidArgumentException $e) { $threw = true; }
+cb_ok($threw, 'kp_combo_sql rejects invalid schema name');
 
-// 2. % OFF pricing math
+// Static audit: every SQL query referencing kp_combo_* in combo_shop.php must pass through kp_combo_sql()
+$comboLibSrc = (string) file_get_contents(KP_ROOT . '/app/includes/combo_shop.php');
+cb_ok(!preg_match('/->(?:query|prepare|exec)\s*\(\s*[\'"][^\'"]*kp_combo_(?:packages|orders)/i', $comboLibSrc), 'no direct unqualified kp_combo_* SQL call bypasses kp_combo_sql()');
+$comboDdl = (string) file_get_contents(KP_ROOT . '/database/combo_shop.sql');
+cb_ok(strpos($comboDdl, 'CREATE TABLE IF NOT EXISTS `kp_combo_packages`') !== false && strpos($comboDdl, 'CREATE TABLE IF NOT EXISTS `kp_combo_orders`') !== false && strpos($comboDdl, 'ENGINE=InnoDB') !== false, 'database/combo_shop.sql defines InnoDB tables');
+
+// 2. % OFF pricing math (including 32-bit overflow safety)
 cb_ok(kp_combo_final_price(200000, 50) === 100000, '50% OFF on 200.000 = 100.000');
 cb_ok(kp_combo_final_price(100000, 0) === 100000, '0% OFF preserves original price');
 cb_ok(kp_combo_final_price(100000, 95) === 5000, '95% OFF on 100.000 = 5.000');
+cb_ok(kp_combo_final_price(1000000000, 33) === 670000000, 'overflow-safe math: 33% OFF on 1.000.000.000 = 670.000.000');
+cb_ok(kp_combo_final_price(12345, 17) === intdiv(12345 * 83, 100), 'quotient/remainder split matches exact integer division on odd price');
+cb_ok(kp_combo_final_price(1000000000, 95) === 50000000, '95% OFF on 1.000.000.000 = 50.000.000');
 $threw = false;
 try { kp_combo_final_price(100000, 96); } catch (InvalidArgumentException $e) { $threw = true; }
 cb_ok($threw, 'discount > 95% rejected');
@@ -103,6 +120,19 @@ try {
     $threw = true;
 }
 cb_ok($threw, 'option value exceeding GiftCode.java cap rejected');
+
+// Fail closed when catalog tables are empty or data_attribute ID is missing
+foreach ([
+    ['item', [['kind' => 'item', 'id' => 501, 'qty' => 1]], ['items' => [], 'potions' => $catalog['potions'], 'gems' => $catalog['gems'], 'attributes' => $catalog['attributes']]],
+    ['potion', [['kind' => 'potion', 'id' => 14, 'qty' => 1]], ['items' => $catalog['items'], 'potions' => [], 'gems' => $catalog['gems'], 'attributes' => $catalog['attributes']]],
+    ['gem', [['kind' => 'gem', 'id' => 1, 'qty' => 1]], ['items' => $catalog['items'], 'potions' => $catalog['potions'], 'gems' => [], 'attributes' => $catalog['attributes']]],
+    ['missing attr in options', [['kind' => 'item', 'id' => 501, 'qty' => 1, 'options' => [['id' => 99, 'param' => 10]]]], $catalog],
+    ['missing attr in attr string', [['kind' => 'item', 'id' => 501, 'qty' => 1, 'attr' => '99-10']], $catalog],
+] as $case) {
+    $threw = false;
+    try { kp_combo_validate_rewards($case[1], $case[2]); } catch (InvalidArgumentException $e) { $threw = true; }
+    cb_ok($threw, 'fail-closed reward validation rejects ' . $case[0]);
+}
 
 // 5. Multi-mail batch packing (>16 items splits cleanly with <= 15 extras and <= 1000 bytes each)
 $manyItems = [
@@ -232,7 +262,155 @@ $unusedPkgId = kp_combo_admin_save_package($db, [
 ], $catalog);
 cb_ok(kp_combo_admin_delete_package($db, $unusedPkgId) === 'deleted', 'unused package hard-deletes cleanly');
 
-// 11. Strict CSP hygiene check (no inline handlers, inline style=, or innerHTML)
+// Non-existent package toggle/delete must fail closed
+$threw = false;
+try { kp_combo_admin_toggle_package($db, 999999, 0); } catch (RuntimeException $e) { $threw = true; }
+cb_ok($threw, 'toggle non-existent package rejected');
+$threw = false;
+try { kp_combo_admin_delete_package($db, 999999); } catch (RuntimeException $e) { $threw = true; }
+cb_ok($threw, 'delete non-existent package rejected');
+
+// 10b. Cross-user order_token isolation (identical raw token from 2 users must NOT collide/oracle)
+$sharedPkgId = kp_combo_admin_save_package($db, [
+    'title' => 'Combo Token Isolation',
+    'original_price_vnd' => '10000',
+    'discount_percent' => '0',
+    'xu' => '5000',
+    'stock' => '5',
+    'per_user_limit' => '2',
+    'is_active' => '1',
+    'rewards_json' => '[]',
+], $catalog);
+$sharedRawToken = str_repeat('b', 32);
+$iso1 = kp_combo_purchase($db, 1, $sharedPkgId, 101, 10000, $sharedRawToken);
+$iso2 = kp_combo_purchase($db, 2, $sharedPkgId, 102, 10000, $sharedRawToken);
+cb_ok($iso1['status'] === 'delivered' && $iso2['status'] === 'delivered' && $iso1['order_id'] !== $iso2['order_id'], 'identical raw order_token from two accounts scoped independently with no collision/oracle');
+$iso1Replay = kp_combo_purchase($db, 1, $sharedPkgId, 101, 10000, $sharedRawToken);
+cb_ok(!empty($iso1Replay['replayed']) && $iso1Replay['order_id'] === $iso1['order_id'], 'same user replaying raw token still replays own order idempotently');
+
+// 10c. Admin retry guards: banned account, banned char, and duplicate mail detection
+$db->exec("INSERT INTO kp_combo_orders
+    (order_token, user_id, username, char_id, char_name, package_id, package_title,
+     original_price_vnd, discount_percent, price_vnd, balance_before, balance_after,
+     rewards_snapshot, mail_ids, status, error_note)
+    VALUES ('cccccccccccccccccccccccccccccccc', 4, 'banned1', 104, 'HeroBanned', {$sharedPkgId}, 'Combo Banned Test',
+            10000, 0, 10000, 500000, 490000,
+            '{\"xu\":1000,\"luong\":0,\"luong_lock\":0,\"rewards\":[]}',
+            '', 'needs_review', 'Test banned retry')");
+$bannedRetryOrd = (int) $db->lastInsertId();
+$threw = false;
+try { kp_combo_admin_retry_delivery($db, $bannedRetryOrd); } catch (RuntimeException $e) { $threw = true; }
+cb_ok($threw, 'admin retry refuses banned account');
+
+$db->exec("INSERT INTO tob_char (id, charname, userId, lastLv, class, del, ban) VALUES (106, 'Hero3Banned', 3, 50, 1, 1, 1)");
+$db->exec("INSERT INTO kp_combo_orders
+    (order_token, user_id, username, char_id, char_name, package_id, package_title,
+     original_price_vnd, discount_percent, price_vnd, balance_before, balance_after,
+     rewards_snapshot, mail_ids, status, error_note)
+    VALUES ('dddddddddddddddddddddddddddddddd', 3, 'buyer3', 106, 'Hero3Banned', {$sharedPkgId}, 'Combo Banned Char',
+            10000, 0, 10000, 200000, 190000,
+            '{\"xu\":1000,\"luong\":0,\"luong_lock\":0,\"rewards\":[]}',
+            '', 'needs_review', 'Test banned char retry')");
+$bannedCharOrd = (int) $db->lastInsertId();
+$threw = false;
+try { kp_combo_admin_retry_delivery($db, $bannedCharOrd); } catch (RuntimeException $e) { $threw = true; }
+cb_ok($threw, 'admin retry refuses banned/inactive character');
+
+$db->exec("INSERT INTO kp_combo_orders
+    (order_token, user_id, username, char_id, char_name, package_id, package_title,
+     original_price_vnd, discount_percent, price_vnd, balance_before, balance_after,
+     rewards_snapshot, mail_ids, status, error_note)
+    VALUES ('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 3, 'buyer3', 103, 'HeroThree', {$sharedPkgId}, 'Combo Dup Guard',
+            10000, 0, 10000, 200000, 190000,
+            '{\"xu\":1000,\"luong\":0,\"luong_lock\":0,\"rewards\":[]}',
+            '', 'needs_review', 'Test dup mail guard')");
+$dupGuardOrd = (int) $db->lastInsertId();
+$db->exec("INSERT INTO kpah_mail (sender_name, recipient_char_id, recipient_name, title, body, attach_xu, created_at, expires_at)
+    VALUES ('Shop Combo', 103, 'HeroThree', 'Shop Combo: Combo Dup Guard', 'Cảm ơn bạn đã mua \"Combo Dup Guard\" (Đơn #{$dupGuardOrd}, 10.000đ).', 1000, 1000, 0)");
+$threw = false;
+try { kp_combo_admin_retry_delivery($db, $dupGuardOrd); } catch (RuntimeException $e) { $threw = true; }
+cb_ok($threw, 'admin retry refuses delivery when kpah_mail already contains mail for that order');
+
+// 10d. Fail closed when legacy kpah_mail lacks attach_item_attr (simulating MariaDB DB user without ALTER privilege)
+class CbNoAlterPdo extends PDO {
+    #[\ReturnTypeWillChange]
+    public function exec($statement) {
+        if (stripos((string) $statement, 'ALTER TABLE') !== false) {
+            return 0; // Mimics MariaDB kp_mailbox_ensure_tables() ignoring denied ALTER TABLE
+        }
+        return parent::exec($statement);
+    }
+}
+$dbNoAttr = new CbNoAlterPdo('sqlite::memory:');
+$dbNoAttr->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$dbNoAttr->exec("CREATE TABLE team_user (id INTEGER PRIMARY KEY, username TEXT, ban INTEGER DEFAULT 0, vnd INTEGER DEFAULT 0)");
+$dbNoAttr->exec("CREATE TABLE tob_char (id INTEGER PRIMARY KEY, charname TEXT, userId INTEGER, lastLv INTEGER DEFAULT 50, class INTEGER DEFAULT 1, del INTEGER DEFAULT 1, ban INTEGER DEFAULT 0)");
+$dbNoAttr->exec("CREATE TABLE data_item (id INTEGER PRIMARY KEY, name TEXT, type INTEGER, level INTEGER, gender INTEGER, he INTEGER, durable INTEGER, xstart INTEGER)");
+$dbNoAttr->exec("CREATE TABLE data_potion (id INTEGER PRIMARY KEY, idImage INTEGER, name TEXT, name2 TEXT)");
+$dbNoAttr->exec("CREATE TABLE data_attribute (id INTEGER PRIMARY KEY, name TEXT, ispercent INTEGER, decript TEXT)");
+$dbNoAttr->exec("CREATE TABLE kpah_mail (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, global_mail_id INTEGER NULL, sender_char_id INTEGER DEFAULT 0,
+  sender_name TEXT DEFAULT 'Hệ thống', recipient_char_id INTEGER NOT NULL, recipient_name TEXT NOT NULL,
+  mail_type INTEGER DEFAULT 0, title TEXT NOT NULL, body TEXT NOT NULL,
+  attach_xu INTEGER DEFAULT 0, attach_luong INTEGER DEFAULT 0, attach_luong_lock INTEGER DEFAULT 0,
+  attach_potion_id INTEGER DEFAULT -1, attach_potion_qty INTEGER DEFAULT 0,
+  attach_gem_id INTEGER DEFAULT -1, attach_gem_qty INTEGER DEFAULT 0, attach_gem_lock INTEGER DEFAULT 0,
+  attach_item_id INTEGER DEFAULT -1, attach_item_class INTEGER DEFAULT -1, attach_item_lock INTEGER DEFAULT 0, attach_item_days INTEGER DEFAULT 0,
+  extra_attachments TEXT DEFAULT '', is_read INTEGER DEFAULT 0, is_claimed INTEGER DEFAULT 0, deleted_by_recipient INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+)");
+$dbNoAttr->exec("INSERT INTO team_user (id, username, ban, vnd) VALUES (1, 'legacybuyer', 0, 100000)");
+$dbNoAttr->exec("INSERT INTO tob_char (id, charname, userId, lastLv, class, del, ban) VALUES (101, 'LegacyHero', 1, 50, 0, 1, 0)");
+$dbNoAttr->exec("INSERT INTO data_item (id, name, type, level, gender, he, durable, xstart) VALUES (501, 'Kiếm Test', 3, 50, 0, 0, 100, 10)");
+$dbNoAttr->exec("INSERT INTO data_attribute (id, name, ispercent, decript) VALUES (0, 'Tấn công', 0, '')");
+$legacyCat = kp_combo_catalog($dbNoAttr);
+
+$threw = false;
+try {
+    kp_combo_admin_save_package($dbNoAttr, [
+        'title' => 'Combo Opt Legacy Block',
+        'original_price_vnd' => '20000',
+        'discount_percent' => '0',
+        'rewards_json' => json_encode([['kind' => 'item', 'id' => 501, 'qty' => 1, 'options' => [['id' => 0, 'param' => 200]]]]),
+    ], $legacyCat);
+} catch (RuntimeException $e) {
+    $threw = true;
+}
+cb_ok($threw, 'admin save fails closed for custom-option combo when kpah_mail lacks attach_item_attr');
+
+$plainLegacyPkg = kp_combo_admin_save_package($dbNoAttr, [
+    'title' => 'Combo Plain Legacy OK',
+    'original_price_vnd' => '20000',
+    'discount_percent' => '0',
+    'xu' => '5000',
+    'is_active' => '1',
+    'rewards_json' => json_encode([['kind' => 'item', 'id' => 501, 'qty' => 1]]),
+], $legacyCat);
+$plainLegacyRes = kp_combo_purchase($dbNoAttr, 1, $plainLegacyPkg, 101, 20000, str_repeat('1', 32));
+cb_ok($plainLegacyRes['status'] === 'delivered', 'combo without custom options still works on legacy kpah_mail');
+
+// Pre-existing custom-option row in legacy DB must fail closed BEFORE deducting VND
+$dbNoAttr->exec("INSERT INTO kp_combo_packages
+    (title, original_price_vnd, discount_percent, price_vnd, xu, luong, luong_lock, rewards_json, is_active)
+    VALUES ('Preexisting Opt Pkg', 30000, 0, 30000, 0, 0, 0, '[{\"kind\":\"item\",\"id\":501,\"qty\":1,\"class\":-1,\"locked\":1,\"days\":0,\"attr\":\"0-250\",\"options\":[{\"id\":0,\"param\":250}]}]', 1)");
+$preOptPkgId = (int) $dbNoAttr->lastInsertId();
+$threw = false;
+try {
+    kp_combo_purchase($dbNoAttr, 1, $preOptPkgId, 101, 30000, str_repeat('2', 32));
+} catch (RuntimeException $e) {
+    $threw = true;
+}
+cb_ok($threw, 'purchase of custom-option combo fails closed when kpah_mail lacks attach_item_attr');
+cb_ok((int) $dbNoAttr->query('SELECT vnd FROM team_user WHERE id = 1')->fetchColumn() === 80000, 'failed attr-schema check preserves team_user.vnd (no debit)');
+
+// 11. Strict CSP hygiene, PDOException sanitization, and admin notifications integration
+$playerPageSrc = (string) file_get_contents(KP_ROOT . '/app/pages/combo-shop.php');
+$adminPageSrc = (string) file_get_contents(KP_ROOT . '/app/admin/combo-shop.php');
+$adminNotifSrc = (string) file_get_contents(KP_ROOT . '/app/includes/admin_notifications.php');
+cb_ok(strpos($playerPageSrc, '!($e instanceof PDOException)') !== false, 'player page suppresses raw PDOException messages');
+cb_ok(strpos($adminPageSrc, '!($e instanceof PDOException)') !== false, 'admin page suppresses raw PDOException messages');
+cb_ok(strpos($adminNotifSrc, 'kp_combo_orders') !== false && strpos($adminNotifSrc, "'combo'") !== false, 'admin attention summary surfaces unresolved kp_combo_orders');
+
 foreach (['app/includes/combo_shop.php', 'app/pages/combo-shop.php', 'app/admin/combo-shop.php', 'assets/js/admin-combo-builder.js', 'assets/js/combo-shop.js'] as $rel) {
     $code = (string) file_get_contents(KP_ROOT . '/' . $rel);
     cb_ok(!preg_match('/\bon(?:click|submit|change|input|load|error)\s*=/i', $code), 'no inline JS event handler in ' . $rel);

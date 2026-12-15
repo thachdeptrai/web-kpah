@@ -33,7 +33,9 @@ try {
     $catalog = kp_combo_catalog($db);
 } catch (Throwable $e) {
     kp_log('combo admin bootstrap failed', $e);
-    $catalogError = $e->getMessage();
+    $catalogError = (!($e instanceof PDOException) && $e instanceof RuntimeException)
+        ? $e->getMessage()
+        : 'Không thể khởi tạo dữ liệu Shop Combo. Kiểm tra cấu hình DB và log hệ thống.';
 }
 
 $editId = filter_var($_GET['edit'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) ?: 0;
@@ -110,7 +112,7 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
             }
         } catch (Throwable $e) {
             kp_log('combo admin action error', $e);
-            $error = $e instanceof InvalidArgumentException || $e instanceof RuntimeException
+            $error = (!($e instanceof PDOException) && ($e instanceof InvalidArgumentException || $e instanceof RuntimeException))
                 ? $e->getMessage()
                 : 'Không thể lưu thay đổi lúc này. Kiểm tra log hệ thống.';
         }
@@ -292,8 +294,13 @@ foreach ($orders as $o) {
         </label>
       </div>
 
+      <?php
+        $activeChecked = (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST')
+            ? !empty($_POST['is_active'])
+            : ((string) $formVal('is_active', '1') === '1');
+      ?>
       <label class="cb-check-inline">
-        <input type="checkbox" name="is_active" value="1" <?= (string) $formVal('is_active', '1') === '1' ? 'checked' : '' ?>>
+        <input type="checkbox" name="is_active" value="1" <?= $activeChecked ? 'checked' : '' ?>>
         <span><strong>Mở bán gói này ngay trên Shop Combo</strong></span>
       </label>
 

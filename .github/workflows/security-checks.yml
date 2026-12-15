@@ -17,9 +17,13 @@ on:
       - 'tests/giftcode_builder_smoke.php'
       - 'tests/giftcode_bulk_smoke.php'
       - 'tests/giftcode_history_view_smoke.php'
+      - 'tests/combo_shop_smoke.php'
       - 'assets/js/admin-giftcode-builder.js'
+      - 'assets/js/admin-combo-builder.js'
+      - 'assets/js/combo-shop.js'
       - 'assets/css/giftcodes.css'
       - 'app/pages/game-download.php'
+      - 'app/pages/combo-shop.php'
       - 'config/routes.php'
       - '.htaccess'
       - '.github/workflows/security-checks.yml'
@@ -39,9 +43,13 @@ on:
       - 'tests/giftcode_builder_smoke.php'
       - 'tests/giftcode_bulk_smoke.php'
       - 'tests/giftcode_history_view_smoke.php'
+      - 'tests/combo_shop_smoke.php'
       - 'assets/js/admin-giftcode-builder.js'
+      - 'assets/js/admin-combo-builder.js'
+      - 'assets/js/combo-shop.js'
       - 'assets/css/giftcodes.css'
       - 'app/pages/game-download.php'
+      - 'app/pages/combo-shop.php'
       - 'config/routes.php'
       - '.htaccess'
       - '.github/workflows/security-checks.yml'
@@ -88,6 +96,8 @@ jobs:
         run: php tests/giftcode_history_view_smoke.php
       - name: Recharge conversion smoke tests
         run: php tests/topup_smoke.php
+      - name: Combo Shop security, MyISAM safety and mailbox smoke tests
+        run: php tests/combo_shop_smoke.php
       - name: Guard public checkout of secret files
         shell: bash
         run: |

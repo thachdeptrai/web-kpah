@@ -201,8 +201,51 @@ function kp_combo_final_price(int $originalPriceVnd, int $discountPercent): int
     if ($discountPercent < 0 || $discountPercent > 95) {
         throw new InvalidArgumentException('Phần trăm giảm giá phải từ 0% đến 95%.');
     }
-    $final = intdiv($originalPriceVnd * (100 - $discountPercent), 100);
+    // Quotient/remainder split prevents 32-bit int overflow on 1e9 * 100.
+    $keep = 100 - $discountPercent;
+    $q = intdiv($originalPriceVnd, 100);
+    $r = $originalPriceVnd % 100;
+    $final = ($q * $keep) + intdiv($r * $keep, 100);
     return max(1, $final);
+}
+
+/**
+ * Scope client order_token to the authenticated account so one user can never
+ * collide with or probe another account's idempotency token.
+ */
+function kp_combo_scoped_token(int $userId, string $rawToken): string
+{
+    if ($userId < 1 || !preg_match('/\A[a-f0-9]{32}\z/D', $rawToken)) {
+        throw new InvalidArgumentException('Mã phiên mua hàng không hợp lệ. Vui lòng tải lại trang.');
+    }
+    return substr(hash('sha256', 'kp_combo_v1:' . $userId . ':' . $rawToken), 0, 32);
+}
+
+/**
+ * Fail closed before deducting VND or saving a combo with custom equip options if
+ * kpah_mail lacks the attach_item_attr column (prevents silently stripping options).
+ */
+function kp_combo_assert_mail_attr_support(PDO $db, array $mailBatches): void
+{
+    $needsAttr = false;
+    foreach ($mailBatches as $batch) {
+        if (trim((string) ($batch['item_attr'] ?? '')) !== '') {
+            $needsAttr = true;
+            break;
+        }
+        $extra = trim((string) ($batch['extra_attachments'] ?? ''));
+        if ($extra !== '') {
+            foreach (kp_mailbox_parse_extra_strict($extra) as $ex) {
+                if (($ex['kind'] ?? '') === 'I' && trim((string) ($ex['attr'] ?? '')) !== '') {
+                    $needsAttr = true;
+                    break 2;
+                }
+            }
+        }
+    }
+    if ($needsAttr && !kp_mailbox_has_attr_column($db, 'kpah_mail')) {
+        throw new RuntimeException('Bảng kpah_mail chưa có cột attach_item_attr để phát trang bị có option. Hãy cập nhật/khởi động lại game server trước khi bật combo có chỉ số.');
+    }
 }
 
 /**
@@ -336,7 +379,7 @@ function kp_combo_validate_rewards($rawJson, array $catalog): array
         $id = (int) $id;
 
         if ($kind === 'item') {
-            if ($itemsMap && !isset($itemsMap[$id])) {
+            if (!$itemsMap || !isset($itemsMap[$id])) {
                 throw new InvalidArgumentException('Trang bị #' . $id . ' không tồn tại trong data_item.');
             }
             $qty = filter_var($row['qty'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 16]]);
@@ -373,6 +416,9 @@ function kp_combo_validate_rewards($rawJson, array $catalog): array
                         throw new InvalidArgumentException('Chỉ số #' . $aid . ' bị lặp trên cùng trang bị #' . $id . '.');
                     }
                     $seenAttr[$aid] = true;
+                    if (!$attrsMap || !isset($attrsMap[$aid])) {
+                        throw new InvalidArgumentException('Chỉ số #' . $aid . ' không tồn tại trong data_attribute.');
+                    }
                     $isPct = !empty($attrsMap[$aid]['percent']);
                     $storage = kp_giftcode_option_storage($aid, $isPct);
                     if ($storage === null) {
@@ -390,6 +436,9 @@ function kp_combo_validate_rewards($rawJson, array $catalog): array
                     [$aidStr, $valStr] = explode('-', $tok, 2);
                     $aid = (int) $aidStr;
                     $param = (int) $valStr;
+                    if (!$attrsMap || !isset($attrsMap[$aid])) {
+                        throw new InvalidArgumentException('Chỉ số #' . $aid . ' không tồn tại trong data_attribute.');
+                    }
                     $isPct = !empty($attrsMap[$aid]['percent']);
                     $storage = kp_giftcode_option_storage($aid, $isPct);
                     if ($storage === null || $param > (int) $storage['max']) {
@@ -418,7 +467,7 @@ function kp_combo_validate_rewards($rawJson, array $catalog): array
                 'options' => $attrPairs,
             ];
         } elseif ($kind === 'potion') {
-            if ($potionsMap && !isset($potionsMap[$id])) {
+            if (!$potionsMap || !isset($potionsMap[$id])) {
                 throw new InvalidArgumentException('Vật phẩm #' . $id . ' không tồn tại trong data_potion.');
             }
             $qty = filter_var($row['qty'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 999999]]);
@@ -429,7 +478,7 @@ function kp_combo_validate_rewards($rawJson, array $catalog): array
             $clean[] = ['kind' => 'potion', 'id' => $id, 'qty' => (int) $qty];
         } else {
             // gem
-            if ($gemsMap && !isset($gemsMap[$id])) {
+            if (!$gemsMap || !isset($gemsMap[$id])) {
                 throw new InvalidArgumentException('Ngọc #' . $id . ' không tồn tại trong danh mục Ngọc.');
             }
             $qty = filter_var($row['qty'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 999999]]);
@@ -758,8 +807,10 @@ function kp_combo_admin_save_package(PDO $db, array $input, array $catalog, int 
     $isActive = !empty($input['is_active']) ? 1 : 0;
 
     $rewards = kp_combo_validate_rewards($input['rewards_json'] ?? '[]', $catalog);
-    // Verify the combo can be cleanly packed into kpah_mail batches before saving.
-    kp_combo_build_mails((int) $xu, (int) $luong, (int) $luongLock, $rewards);
+    // Verify the combo can be cleanly packed into kpah_mail batches and schema supports item options before saving.
+    $mailBatches = kp_combo_build_mails((int) $xu, (int) $luong, (int) $luongLock, $rewards);
+    kp_mailbox_ensure_tables($db);
+    kp_combo_assert_mail_attr_support($db, $mailBatches);
     $rewardsJson = json_encode($rewards, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (!is_string($rewardsJson)) {
         throw new RuntimeException('Không thể mã hóa danh sách vật phẩm combo.');
@@ -813,6 +864,11 @@ function kp_combo_admin_toggle_package(PDO $db, int $packageId, int $active): vo
     if ($packageId < 1) {
         throw new InvalidArgumentException('Mã gói combo không hợp lệ.');
     }
+    $chk = $db->prepare(kp_combo_sql('SELECT id FROM kp_combo_packages WHERE id = ? LIMIT 1'));
+    $chk->execute([$packageId]);
+    if (!$chk->fetchColumn()) {
+        throw new RuntimeException('Gói combo #' . $packageId . ' không tồn tại.');
+    }
     $st = $db->prepare(kp_combo_sql('UPDATE kp_combo_packages SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'));
     $st->execute([$active ? 1 : 0, $packageId]);
 }
@@ -822,6 +878,11 @@ function kp_combo_admin_delete_package(PDO $db, int $packageId): string
     kp_combo_ensure_tables($db);
     if ($packageId < 1) {
         throw new InvalidArgumentException('Mã gói combo không hợp lệ.');
+    }
+    $chk = $db->prepare(kp_combo_sql('SELECT id FROM kp_combo_packages WHERE id = ? LIMIT 1'));
+    $chk->execute([$packageId]);
+    if (!$chk->fetchColumn()) {
+        throw new RuntimeException('Gói combo #' . $packageId . ' không tồn tại.');
     }
     $cnt = $db->prepare(kp_combo_sql('SELECT COUNT(*) FROM kp_combo_orders WHERE package_id = ?'));
     $cnt->execute([$packageId]);
@@ -914,17 +975,15 @@ function kp_combo_purchase(PDO $db, int $userId, int $packageId, int $charId, in
     if ($userId < 1 || $packageId < 1 || $charId < 1 || $expectedPriceVnd < 1) {
         throw new InvalidArgumentException('Thông tin gói combo hoặc nhân vật nhận không hợp lệ.');
     }
-    if (!preg_match('/\A[a-f0-9]{32}\z/D', $orderToken)) {
-        throw new InvalidArgumentException('Mã phiên mua hàng không hợp lệ. Vui lòng tải lại trang.');
-    }
+    $scopedToken = kp_combo_scoped_token($userId, $orderToken);
 
     kp_combo_ensure_tables($db);
     kp_mailbox_ensure_tables($db);
 
-    return kp_combo_with_wallet_lock($db, $userId, static function (PDO $db) use ($userId, $packageId, $charId, $expectedPriceVnd, $orderToken): array {
-        // 1. Idempotency replay check
+    return kp_combo_with_wallet_lock($db, $userId, static function (PDO $db) use ($userId, $packageId, $charId, $expectedPriceVnd, $scopedToken): array {
+        // 1. Idempotency replay check (token is user-scoped, eliminating cross-account collisions/oracles)
         $existingSt = $db->prepare(kp_combo_sql('SELECT * FROM kp_combo_orders WHERE order_token = ? LIMIT 1'));
-        $existingSt->execute([$orderToken]);
+        $existingSt->execute([$scopedToken]);
         $existing = $existingSt->fetch(PDO::FETCH_ASSOC);
         if ($existing) {
             if ((int) $existing['user_id'] !== $userId) {
@@ -1013,6 +1072,7 @@ function kp_combo_purchase(PDO $db, int $userId, int $packageId, int $charId, in
 
             $rewards = kp_combo_validate_rewards((string) $pkg['rewards_json'], $catalog);
             $mailBatches = kp_combo_build_mails((int) $pkg['xu'], (int) $pkg['luong'], (int) $pkg['luong_lock'], $rewards);
+            kp_combo_assert_mail_attr_support($db, $mailBatches);
 
             $hasStockCap = $pkg['stock'] !== null;
             if ($hasStockCap) {
@@ -1045,7 +1105,7 @@ function kp_combo_purchase(PDO $db, int $userId, int $packageId, int $charId, in
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'prepared', '')"
             ));
             $ins->execute([
-                $orderToken, $userId, (string) $acc['username'], $charId, $charName,
+                $scopedToken, $userId, (string) $acc['username'], $charId, $charName,
                 $packageId, $pkgTitle, $origPrice, $discPct, $actualPrice,
                 $balanceBefore, $balanceAfter, (string) $snapshot,
             ]);
@@ -1102,8 +1162,36 @@ function kp_combo_purchase(PDO $db, int $userId, int $packageId, int $charId, in
         }
 
         // 6. Mark 'debited' durably before mail insertion
-        $db->prepare(kp_combo_sql("UPDATE kp_combo_orders SET status = 'debited' WHERE id = ? AND status = 'prepared'"))
-            ->execute([$orderId]);
+        try {
+            $db->prepare(kp_combo_sql("UPDATE kp_combo_orders SET status = 'debited' WHERE id = ? AND status = 'prepared'"))
+                ->execute([$orderId]);
+        } catch (Throwable $e) {
+            if (function_exists('kp_log')) {
+                kp_log('combo mark debited failed after MyISAM debit order=' . $orderId, $e);
+            }
+            try {
+                $db->prepare(kp_combo_sql("UPDATE kp_combo_orders SET status = 'needs_review', error_note = ? WHERE id = ? AND status = 'prepared'"))
+                    ->execute(['Đã trừ VNĐ nhưng lỗi cập nhật trạng thái đơn trước khi gửi thư.', $orderId]);
+                if (function_exists('kp_admin_notify')) {
+                    kp_admin_notify(
+                        'Đơn Shop Combo #' . $orderId . ' cần đối soát',
+                        'Tài khoản ' . $acc['username'] . ' đã trừ ' . number_format($actualPrice, 0, ',', '.') . 'đ nhưng lỗi cập nhật trạng thái trước khi gửi thư.',
+                        'payment',
+                        '/quan-tri/shop-combo'
+                    );
+                }
+            } catch (Throwable $ignored) {
+            }
+            return [
+                'order_id' => $orderId,
+                'status' => 'needs_review',
+                'mail_ids' => [],
+                'price_vnd' => $actualPrice,
+                'char_name' => $charName,
+                'package_title' => $pkgTitle,
+                'replayed' => false,
+            ];
+        }
 
         // 7. InnoDB Tx #2: deliver all mail batches into kpah_mail + mark 'delivered' atomically
         $mailIds = [];
@@ -1147,7 +1235,7 @@ function kp_combo_purchase(PDO $db, int $userId, int $packageId, int $charId, in
                 kp_log('combo mail delivery failed after debit order=' . $orderId, $e);
             }
             try {
-                $db->prepare(kp_combo_sql("UPDATE kp_combo_orders SET status = 'needs_review', error_note = ? WHERE id = ?"))
+                $db->prepare(kp_combo_sql("UPDATE kp_combo_orders SET status = 'needs_review', error_note = ? WHERE id = ? AND status = 'debited'"))
                     ->execute(['Đã trừ VNĐ nhưng chưa gửi được thư kpah_mail. Cần admin gửi bù.', $orderId]);
                 if (function_exists('kp_admin_notify')) {
                     kp_admin_notify(
@@ -1227,6 +1315,24 @@ function kp_combo_admin_retry_delivery(PDO $db, int $orderId): array
             throw new RuntimeException('Đơn #' . $orderId . ' đã có mã thư (' . $order['mail_ids'] . '), không gửi trùng.');
         }
 
+        // Verify account & recipient character are still valid/unbanned and no prior mail already exists for this order.
+        $accChk = $db->prepare('SELECT id FROM team_user WHERE id = ? AND ban = 0 LIMIT 1');
+        $accChk->execute([(int) $order['user_id']]);
+        if (!$accChk->fetchColumn()) {
+            throw new RuntimeException('Tài khoản #' . (int) $order['user_id'] . ' không tồn tại hoặc đang bị khóa, không gửi bù quà.');
+        }
+        $charChk = $db->prepare('SELECT id, charname FROM tob_char WHERE id = ? AND userId = ? AND del = 1 AND ban = 0 LIMIT 1');
+        $charChk->execute([(int) $order['char_id'], (int) $order['user_id']]);
+        if (!$charChk->fetch(PDO::FETCH_ASSOC)) {
+            throw new RuntimeException('Nhân vật nhận quà #' . (int) $order['char_id'] . ' không còn hợp lệ hoặc đang bị khóa.');
+        }
+        $dupMail = $db->prepare("SELECT id FROM kpah_mail WHERE recipient_char_id = ? AND sender_name = 'Shop Combo' AND (body LIKE ? OR body LIKE ?) LIMIT 1");
+        $dupMail->execute([(int) $order['char_id'], '%(Đơn #' . $orderId . ',%', '%Shop Combo #' . $orderId . ' (%']);
+        $existingMailId = $dupMail->fetchColumn();
+        if ($existingMailId !== false) {
+            throw new RuntimeException('Đã tìm thấy thư #' . (int) $existingMailId . ' trong kpah_mail cho đơn #' . $orderId . '. Không gửi trùng.');
+        }
+
         $snap = json_decode((string) ($order['rewards_snapshot'] ?? '{}'), true);
         if (!is_array($snap)) {
             throw new RuntimeException('Snapshot phần thưởng của đơn #' . $orderId . ' bị lỗi.');
@@ -1238,6 +1344,7 @@ function kp_combo_admin_retry_delivery(PDO $db, int $orderId): array
             (int) ($snap['luong_lock'] ?? 0),
             $rewards
         );
+        kp_combo_assert_mail_attr_support($db, $mailBatches);
 
         $mailIds = [];
         $totalBatches = count($mailBatches);
@@ -1262,11 +1369,15 @@ function kp_combo_admin_retry_delivery(PDO $db, int $orderId): array
             );
         }
 
-        $db->prepare(kp_combo_sql(
+        $updOrd = $db->prepare(kp_combo_sql(
             "UPDATE kp_combo_orders
              SET status = 'delivered', mail_ids = ?, error_note = '', completed_at = CURRENT_TIMESTAMP
              WHERE id = ? AND mail_ids = ''"
-        ))->execute([implode(',', $mailIds), $orderId]);
+        ));
+        $updOrd->execute([implode(',', $mailIds), $orderId]);
+        if ($updOrd->rowCount() !== 1) {
+            throw new RuntimeException('Đơn #' . $orderId . ' vừa được xử lý đồng thời. Hủy gửi bù để tránh trùng thư.');
+        }
         $db->commit();
         return ['order_id' => $orderId, 'mail_ids' => $mailIds];
     } catch (Throwable $e) {

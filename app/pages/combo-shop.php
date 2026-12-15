@@ -30,8 +30,9 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
         if ((string) ($_POST['action'] ?? '') !== 'buy_combo') {
             throw new RuntimeException('Yêu cầu không hợp lệ.');
         }
-        [$allowed] = kp_rate_limit('combo_shop_buy', (string) $uid, 12, 3600, true);
-        if (!$allowed) {
+        [$allowedUser] = kp_rate_limit('combo_shop_buy', (string) $uid, 12, 3600, true);
+        [$allowedIp] = kp_rate_limit('combo_shop_buy_ip', kp_client_ip(), 30, 3600, true);
+        if (!$allowedUser || !$allowedIp) {
             throw new RuntimeException('Bạn vừa thao tác quá nhiều lần. Vui lòng chờ ít phút rồi kiểm tra lịch sử.');
         }
         $packageId = filter_var($_POST['package_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -57,7 +58,7 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
         exit;
     } catch (Throwable $e) {
         kp_log('player combo purchase failed uid=' . $uid, $e);
-        $error = $e instanceof InvalidArgumentException || $e instanceof RuntimeException
+        $error = (!($e instanceof PDOException) && ($e instanceof InvalidArgumentException || $e instanceof RuntimeException))
             ? $e->getMessage()
             : 'Không thể hoàn tất mua combo lúc này. Vui lòng thử lại sau.';
     }
