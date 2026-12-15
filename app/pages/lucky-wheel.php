@@ -36,6 +36,8 @@ $odds = ['miss_percent' => 80, 'prizes' => []];
 $chars = [];
 $pointBalance = 0;
 $unclaimedCount = 0;
+$pityCount = 0;
+$pityTarget = KP_WHEEL_PITY_THRESHOLD;
 $hallOfFame = [];
 $myHistory = [];
 
@@ -60,6 +62,13 @@ try {
             $unclaimedCount = (int) ($mailCounts['unclaimed'] ?? 0);
         } catch (Throwable $mailErr) {
             kp_log('lucky wheel mail badge skipped', $mailErr);
+        }
+        try {
+            $pityInfo = kp_wheel_user_pity($db, (int) $user['id']);
+            $pityCount = (int) ($pityInfo['pity_count'] ?? 0);
+            $pityTarget = (int) ($pityInfo['pity_target'] ?? KP_WHEEL_PITY_THRESHOLD);
+        } catch (Throwable $pityErr) {
+            kp_log('lucky wheel pity check skipped', $pityErr);
         }
         $myHistory = kp_wheel_user_history($db, (int) $user['id'], 20);
     }
@@ -101,6 +110,8 @@ $wheelPayload = [
     'costX10' => (int) ($config['cost_x10'] ?? 90),
     'missPercent' => (float) ($odds['miss_percent'] ?? 80),
     'missUnits' => (int) ($odds['miss_units'] ?? 800000),
+    'pityCount' => $pityCount,
+    'pityTarget' => $pityTarget,
     'prizes' => $clientPrizes,
 ];
 
@@ -225,6 +236,27 @@ if ($isLoggedIn) {
                             <div class="mw-strip-track" id="mw-strip-track"></div>
                         </div>
                     </div>
+                </div>
+
+                <!-- 250-Spin Guaranteed Gold/Red Pity Progress Bar (Real Spins Only) -->
+                <?php $pityRemain = max(1, $pityTarget - $pityCount); ?>
+                <div class="mw-pity-box<?= $isLoggedIn && $pityCount >= ($pityTarget - 10) ? ' is-near' : '' ?>" id="mw-pity-box" aria-label="Tiến độ bảo hiểm nổ hũ">
+                    <div class="mw-pity-head">
+                        <span class="mw-pity-title">★ BẢO HIỂM NỔ HŨ · ĐỦ <?= (int) $pityTarget ?> LƯỢT CHẮC CHẮN 100% VÀNG HOẶC ĐỎ</span>
+                        <?php if ($isLoggedIn): ?>
+                            <span class="mw-pity-counter"><strong id="mw-pity-count"><?= (int) $pityCount ?></strong> / <span id="mw-pity-target"><?= (int) $pityTarget ?></span> lượt</span>
+                        <?php else: ?>
+                            <span class="mw-pity-counter">Đăng nhập để tích lũy</span>
+                        <?php endif; ?>
+                    </div>
+                    <progress class="mw-pity-progress" id="mw-pity-progress" value="<?= $isLoggedIn ? (int) $pityCount : 0 ?>" max="<?= (int) $pityTarget ?>" aria-label="Số lượt quay thật đã tích lũy"></progress>
+                    <p class="mw-pity-sub" id="mw-pity-remain">
+                        <?php if ($isLoggedIn): ?>
+                            Còn <b><?= (int) $pityRemain ?></b> lượt quay thật nữa chắc chắn trúng vật phẩm <b>Vàng</b> hoặc <b>Đỏ</b> (chơi thử không tính; tự đặt lại về 0 khi trúng Vàng/Đỏ).
+                        <?php else: ?>
+                            Mỗi lượt quay thật bằng Point được cộng dồn vào mốc bảo hiểm <?= (int) $pityTarget ?> lượt — đạt mốc 100% nhận ngay vật phẩm <b>Vàng</b> hoặc <b>Đỏ</b>!
+                        <?php endif; ?>
+                    </p>
                 </div>
 
                 <!-- Unified Spin Action Dock -->
@@ -385,7 +417,7 @@ if ($isLoggedIn) {
         <div class="mw-modal-core">
             <span class="mw-eyebrow">MINH BẠCH XÁC SUẤT</span>
             <h3 id="mw-odds-title">Cơ cấu tỉ lệ theo Bậc Màu</h3>
-            <p class="mw-odds-desc">Mỗi bậc màu có quỹ % cố định do hệ thống cấu hình; các vật phẩm còn hàng cùng màu chia đều quỹ % của màu đó. Bậc màu chưa có vật phẩm sẽ hoàn trả tỉ lệ về ô Chúc may mắn lần sau.</p>
+            <p class="mw-odds-desc">Mỗi bậc màu có quỹ % cố định do hệ thống cấu hình; các vật phẩm còn hàng cùng màu chia đều quỹ % của màu đó. Bậc màu chưa có vật phẩm sẽ hoàn trả tỉ lệ về ô Chúc may mắn lần sau. Ngoài ra, tích lũy đủ <b><?= (int) $pityTarget ?> lượt quay thật</b> chưa nổ Vàng/Đỏ sẽ kích hoạt <b>Bảo hiểm Nổ Hũ 100% trúng 1 vật phẩm Vàng hoặc Đỏ</b> (chia theo tỉ lệ giữa Vàng và Đỏ đang mở).</p>
             <ul class="mw-odds-list">
                 <li><span>Chúc bạn may mắn lần sau</span><b><?= number_format((float) $odds['miss_percent'], 2, ',', '.') ?>%</b></li>
                 <?php foreach ($rarities as $rKey => $rMeta):

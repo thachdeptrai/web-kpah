@@ -812,6 +812,27 @@
     if (mailBadge && typeof data.unclaimed_mail_count === 'number') {
       mailBadge.textContent = String(data.unclaimed_mail_count);
     }
+    if (typeof data.pity_count === 'number') {
+      var target = typeof data.pity_target === 'number' && data.pity_target > 0
+        ? data.pity_target
+        : (typeof state.pityTarget === 'number' && state.pityTarget > 0 ? state.pityTarget : 250);
+      var cnt = Math.max(0, Math.min(target, Math.round(data.pity_count)));
+      state.pityCount = cnt;
+      var pityCountEl = document.getElementById('mw-pity-count');
+      if (pityCountEl) pityCountEl.textContent = String(cnt);
+      var pityProg = document.getElementById('mw-pity-progress');
+      if (pityProg) {
+        pityProg.max = target;
+        pityProg.value = cnt;
+      }
+      var pityBox = document.getElementById('mw-pity-box');
+      if (pityBox) pityBox.classList.toggle('is-near', cnt >= target - 10);
+      var pityRemainEl = document.getElementById('mw-pity-remain');
+      if (pityRemainEl) {
+        var rem = Math.max(1, target - cnt);
+        pityRemainEl.textContent = 'Còn ' + rem + ' lượt quay thật nữa chắc chắn trúng vật phẩm Vàng hoặc Đỏ (chơi thử không tính; tự đặt lại về 0 khi trúng Vàng/Đỏ).';
+      }
+    }
   }
 
   function finishSpin(results, charSelect, featured) {
@@ -915,6 +936,12 @@
       card.className = 'mw-prize-card mw-rarity-' + (r.is_win ? r.rarity : 'gray');
       var core = document.createElement('div');
       core.className = 'mw-prize-card-core';
+      if (!isDemo && r.is_pity) {
+        var pityBadge = document.createElement('span');
+        pityBadge.className = 'mw-pity-badge';
+        pityBadge.textContent = '★ BẢO HIỂM 250';
+        core.appendChild(pityBadge);
+      }
       if (r.icon_url) {
         var ic = document.createElement('div');
         ic.className = 'mw-prize-icon';

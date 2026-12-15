@@ -19,6 +19,8 @@ require_once __DIR__ . '/points_recipient.php';
 require_once __DIR__ . '/points_audit.php';
 require_once __DIR__ . '/user_center.php';
 
+const KP_WHEEL_PITY_THRESHOLD = 250;
+
 function kp_wheel_rarities(): array
 {
     return [
@@ -41,7 +43,7 @@ function kp_wheel_sql(string $sql, ?string $schemaOverride = null): string
     if (!preg_match('/^[A-Za-z0-9_]{1,64}$/D', $schema)) {
         throw new InvalidArgumentException('Tên database Vòng quay không hợp lệ.');
     }
-    $tables = '(?:config|prizes|spins)';
+    $tables = '(?:config|prizes|spins|pity)';
     if (preg_match('/^\s*SHOW\s+TABLES\s+LIKE\s+["\'](kp_lucky_wheel_' . $tables . ')["\']\s*$/i', $sql, $m)) {
         return "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA='" . $schema . "' AND TABLE_NAME='" . $m[1] . "' LIMIT 1";
     }
@@ -54,7 +56,7 @@ function kp_wheel_sql(string $sql, ?string $schemaOverride = null): string
 
 function kp_wheel_table_exists(PDO $db, string $table): bool
 {
-    if (!preg_match('/\Akp_lucky_wheel_(?:config|prizes|spins)\z/D', $table)) {
+    if (!preg_match('/\Akp_lucky_wheel_(?:config|prizes|spins|pity)\z/D', $table)) {
         return false;
     }
     try {
@@ -80,7 +82,8 @@ function kp_wheel_ensure_tables(PDO $db): void
     $hasCfg = kp_wheel_table_exists($db, 'kp_lucky_wheel_config');
     $hasPrizes = kp_wheel_table_exists($db, 'kp_lucky_wheel_prizes');
     $hasSpins = kp_wheel_table_exists($db, 'kp_lucky_wheel_spins');
-    if ($hasCfg && $hasPrizes && $hasSpins) {
+    $hasPity = kp_wheel_table_exists($db, 'kp_lucky_wheel_pity');
+    if ($hasCfg && $hasPrizes && $hasSpins && $hasPity) {
         $ready = true;
         return;
     }
@@ -138,6 +141,12 @@ function kp_wheel_ensure_tables(PDO $db): void
           mail_id INTEGER NULL DEFAULT NULL,
           created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
           UNIQUE (request_token, batch_index)
+        )"));
+        $db->exec(kp_wheel_sql("CREATE TABLE IF NOT EXISTS kp_lucky_wheel_pity (
+          user_id INTEGER NOT NULL PRIMARY KEY,
+          pity_count INTEGER NOT NULL DEFAULT 0,
+          total_pity_triggers INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )"));
         $ready = true;
         return;
@@ -206,6 +215,15 @@ function kp_wheel_ensure_tables(PDO $db): void
           UNIQUE KEY `uk_wheel_spin_token` (`request_token`, `batch_index`),
           KEY `idx_wheel_spin_user` (`user_id`, `id`),
           KEY `idx_wheel_spin_fame` (`is_win`, `rarity`, `id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"));
+    }
+
+    if (!$hasPity) {
+        $db->exec(kp_wheel_sql("CREATE TABLE IF NOT EXISTS kp_lucky_wheel_pity (
+          `user_id` INT NOT NULL PRIMARY KEY,
+          `pity_count` INT UNSIGNED NOT NULL DEFAULT 0,
+          `total_pity_triggers` INT UNSIGNED NOT NULL DEFAULT 0,
+          `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"));
     }
 
@@ -388,9 +406,60 @@ function kp_wheel_prize_to_mail_reward(array $prize): array
     return $r;
 }
 
+function kp_wheel_user_pity(PDO $db, int $userId): array
+{
+    if ($userId < 1) {
+        return ['pity_count' => 0, 'pity_target' => KP_WHEEL_PITY_THRESHOLD, 'total_triggers' => 0];
+    }
+    kp_wheel_ensure_tables($db);
+    $st = $db->prepare(kp_wheel_sql('SELECT pity_count, total_pity_triggers FROM kp_lucky_wheel_pity WHERE user_id = ? LIMIT 1'));
+    $st->execute([$userId]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    return [
+        'pity_count' => (int) ($row['pity_count'] ?? 0),
+        'pity_target' => KP_WHEEL_PITY_THRESHOLD,
+        'total_triggers' => (int) ($row['total_pity_triggers'] ?? 0),
+    ];
+}
+
+/**
+ * Picks a guaranteed Gold or Red active in-stock prize on the 250th pity roll,
+ * respecting the Admin's relative Gold vs Red probabilities (normalized to 100%).
+ * Returns null only if zero Gold & zero Red prizes are active & in stock.
+ */
+function kp_wheel_pick_pity_gold_or_red(array $odds): ?int
+{
+    $candidates = [];
+    $totalWeight = 0;
+    foreach ($odds['prizes'] as $idx => $op) {
+        $isActive = (int) ($op['is_active'] ?? 1) === 1;
+        $inStock = ($op['stock'] === null || (int) $op['stock'] > 0);
+        $rKey = (string) ($op['rarity'] ?? '');
+        if (!$isActive || !$inStock || ($rKey !== 'gold' && $rKey !== 'red')) {
+            continue;
+        }
+        $w = max(1, (int) ($op['micro_units'] ?? 0));
+        $candidates[] = ['idx' => $idx, 'weight' => $w];
+        $totalWeight += $w;
+    }
+    if (!$candidates || $totalWeight < 1) {
+        return null;
+    }
+    $roll = random_int(1, $totalWeight);
+    $cursor = 0;
+    foreach ($candidates as $c) {
+        $cursor += $c['weight'];
+        if ($roll <= $cursor) {
+            return (int) $c['idx'];
+        }
+    }
+    return (int) $candidates[count($candidates) - 1]['idx'];
+}
+
 /**
  * Executes a x1 or x10 Lucky Wheel spin atomically.
- * Checks ban=0, character ownership, idempotency request_token, Point balance, and prize stock.
+ * Checks ban=0, character ownership, idempotency request_token, Point balance, prize stock,
+ * and 250-spin guaranteed Gold/Red pity counter.
  */
 function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount, string $requestToken): array
 {
@@ -431,8 +500,11 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
             $stBal = $db->prepare(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id = ?'));
             $stBal->execute([$userId]);
             $bal = (int) ($stBal->fetchColumn() ?: 0);
+            $stPityNow = $db->prepare(kp_wheel_sql('SELECT pity_count FROM kp_lucky_wheel_pity WHERE user_id = ?'));
+            $stPityNow->execute([$userId]);
+            $pityNow = (int) ($stPityNow->fetchColumn() ?: 0);
             $db->commit();
-            return kp_wheel_format_spin_response($existing, $bal, true);
+            return kp_wheel_format_spin_response($existing, $bal, true, $pityNow);
         }
 
         // 2. Lock config & active prizes
@@ -485,7 +557,15 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
         ]);
         kp_points_audit_append($db, $userId, null, null, 'lucky_wheel', 'wheel:' . $requestToken, -$cost, $balanceBefore, $balanceAfter);
 
-        // 4. Roll each spin with CSPRNG, live stock updates, and instant kpah_mail delivery
+        // 4. Lock player's real-spin pity counter (never touched by Demo spins or log pruning)
+        $db->prepare(kp_wheel_sql($insertIgnore . ' kp_lucky_wheel_pity (user_id, pity_count, total_pity_triggers) VALUES (?, 0, 0)'))->execute([$userId]);
+        $stPityLock = $db->prepare(kp_wheel_sql('SELECT pity_count, total_pity_triggers FROM kp_lucky_wheel_pity WHERE user_id = ?' . $forUpd));
+        $stPityLock->execute([$userId]);
+        $pityRow = $stPityLock->fetch(PDO::FETCH_ASSOC) ?: ['pity_count' => 0, 'total_pity_triggers' => 0];
+        $pityCount = max(0, (int) ($pityRow['pity_count'] ?? 0));
+        $pityTriggers = max(0, (int) ($pityRow['total_pity_triggers'] ?? 0));
+
+        // 5. Roll each spin with CSPRNG, 250-spin Gold/Red pity guarantee, live stock updates, and instant kpah_mail delivery
         $expireDays = max(0, (int) ($config['mail_expire_days'] ?? 30));
         $stStock = $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_prizes SET stock = CASE WHEN stock IS NULL THEN NULL ELSE stock - 1 END, won_count = won_count + 1 WHERE id = ? AND (stock IS NULL OR stock > 0)'));
         $stLog = $db->prepare(kp_wheel_sql('INSERT INTO kp_lucky_wheel_spins (request_token, batch_index, batch_size, user_id, char_id, char_name, points_spent, is_win, prize_id, prize_title, rarity, icon_url, mail_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'));
@@ -493,17 +573,33 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
         $results = [];
         for ($i = 0; $i < $spinCount; $i++) {
             $odds = kp_wheel_compute_odds($config, $prizes);
-            $roll = random_int(1, 1000000);
+            $pityCount++;
             $pickedIdx = null;
-            if ($roll > $odds['miss_units']) {
-                $cursor = $odds['miss_units'];
-                foreach ($odds['prizes'] as $idx => $op) {
-                    $u = (int) $op['micro_units'];
-                    if ($u <= 0) continue;
-                    $cursor += $u;
-                    if ($roll <= $cursor) {
-                        $pickedIdx = $idx;
-                        break;
+            $isPityHit = false;
+
+            if ($pityCount >= KP_WHEEL_PITY_THRESHOLD) {
+                $pityIdx = kp_wheel_pick_pity_gold_or_red($odds);
+                if ($pityIdx !== null) {
+                    $pickedIdx = $pityIdx;
+                    $isPityHit = true;
+                } else {
+                    // Hold pity at 249 if Admin temporarily has 0 Gold/Red prizes in stock so progress is never lost
+                    $pityCount = KP_WHEEL_PITY_THRESHOLD - 1;
+                }
+            }
+
+            if (!$isPityHit) {
+                $roll = random_int(1, 1000000);
+                if ($roll > $odds['miss_units']) {
+                    $cursor = $odds['miss_units'];
+                    foreach ($odds['prizes'] as $idx => $op) {
+                        $u = (int) $op['micro_units'];
+                        if ($u <= 0) continue;
+                        $cursor += $u;
+                        if ($roll <= $cursor) {
+                            $pickedIdx = $idx;
+                            break;
+                        }
                     }
                 }
             }
@@ -517,13 +613,16 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
                 $results[] = [
                     'batch_index' => $i, 'is_win' => 0, 'prize_id' => null,
                     'prize_title' => 'Chúc bạn may mắn lần sau', 'rarity' => 'miss',
-                    'icon_url' => '', 'mail_id' => null,
+                    'icon_url' => '', 'mail_id' => null, 'is_pity' => false,
                 ];
             } else {
                 $won = $prizes[$pickedIdx];
                 $stStock->execute([(int) $won['id']]);
                 if ($stStock->rowCount() !== 1) {
-                    // Fallback to miss if stock depleted concurrently
+                    // Fallback to miss if stock depleted concurrently; preserve 249 pity if this was a pity roll
+                    if ($isPityHit) {
+                        $pityCount = KP_WHEEL_PITY_THRESHOLD - 1;
+                    }
                     $stLog->execute([
                         $requestToken, $i, $spinCount, $userId, (int) $char['id'], (string) $char['charname'],
                         $spentThisRow, 0, null, 'Chúc bạn may mắn lần sau', 'miss', '', null,
@@ -531,7 +630,7 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
                     $results[] = [
                         'batch_index' => $i, 'is_win' => 0, 'prize_id' => null,
                         'prize_title' => 'Chúc bạn may mắn lần sau', 'rarity' => 'miss',
-                        'icon_url' => '', 'mail_id' => null,
+                        'icon_url' => '', 'mail_id' => null, 'is_pity' => false,
                     ];
                     continue;
                 }
@@ -539,10 +638,20 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
                     $prizes[$pickedIdx]['stock'] = max(0, (int) $prizes[$pickedIdx]['stock'] - 1);
                 }
 
-                $rarityInfo = kp_wheel_rarities()[$won['rarity']] ?? kp_wheel_rarities()['gray'];
+                // Reset pity counter whenever player hits Gold or Red (naturally or via 250th guaranteed pity)
+                $wonRarity = (string) $won['rarity'];
+                if ($wonRarity === 'gold' || $wonRarity === 'red') {
+                    $pityCount = 0;
+                    if ($isPityHit) {
+                        $pityTriggers++;
+                    }
+                }
+
+                $rarityInfo = kp_wheel_rarities()[$wonRarity] ?? kp_wheel_rarities()['gray'];
                 $mailTitle = 'Thưởng Vòng Quay: ' . kp_mailbox_clean_text((string) $won['title'], 38);
                 $mailBody = 'Chúc mừng nhân vật ' . $char['charname'] . ' đã quay trúng [' . $rarityInfo['short'] . '] '
-                          . $won['title'] . ' trên Vòng Quay May Mắn Web! Hãy nhận quà vào hành trang.';
+                          . $won['title'] . ($isPityHit ? ' (Bảo hiểm mốc 250 lượt)' : '')
+                          . ' trên Vòng Quay May Mắn Web! Hãy nhận quà vào hành trang.';
                 $mailId = kp_mailbox_insert_for_char(
                     $db,
                     KP_MAIL_TYPE_LUCKY_WHEEL,
@@ -557,26 +666,29 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
 
                 $stLog->execute([
                     $requestToken, $i, $spinCount, $userId, (int) $char['id'], (string) $char['charname'],
-                    $spentThisRow, 1, (int) $won['id'], (string) $won['title'], (string) $won['rarity'],
+                    $spentThisRow, 1, (int) $won['id'], (string) $won['title'], $wonRarity,
                     (string) $won['icon_url'], $mailId,
                 ]);
                 $results[] = [
                     'batch_index' => $i, 'is_win' => 1, 'prize_id' => (int) $won['id'],
-                    'prize_title' => (string) $won['title'], 'rarity' => (string) $won['rarity'],
-                    'icon_url' => (string) $won['icon_url'], 'mail_id' => $mailId,
+                    'prize_title' => (string) $won['title'], 'rarity' => $wonRarity,
+                    'icon_url' => (string) $won['icon_url'], 'mail_id' => $mailId, 'is_pity' => $isPityHit,
                 ];
             }
         }
 
+        $stPitySave = $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_pity SET pity_count = ?, total_pity_triggers = ? WHERE user_id = ?'));
+        $stPitySave->execute([$pityCount, $pityTriggers, $userId]);
+
         $db->commit();
-        return kp_wheel_format_spin_response($results, $balanceAfter, false);
+        return kp_wheel_format_spin_response($results, $balanceAfter, false, $pityCount);
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
     }
 }
 
-function kp_wheel_format_spin_response(array $rows, int $balance, bool $replayed): array
+function kp_wheel_format_spin_response(array $rows, int $balance, bool $replayed, int $pityCount = 0): array
 {
     $items = [];
     $winCount = 0;
@@ -591,12 +703,15 @@ function kp_wheel_format_spin_response(array $rows, int $balance, bool $replayed
             'rarity' => (string) ($r['rarity'] ?? 'miss'),
             'icon_url' => (string) ($r['icon_url'] ?? ''),
             'mail_id' => $r['mail_id'] !== null ? (int) $r['mail_id'] : null,
+            'is_pity' => !empty($r['is_pity']),
         ];
     }
     return [
         'ok' => true,
         'replayed' => $replayed,
         'balance' => $balance,
+        'pity_count' => $pityCount,
+        'pity_target' => KP_WHEEL_PITY_THRESHOLD,
         'win_count' => $winCount,
         'next_token' => bin2hex(random_bytes(16)),
         'results' => $items,

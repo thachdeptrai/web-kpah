@@ -634,6 +634,99 @@
   word-break: break-word;
 }
 
+/* 250-Spin Guaranteed Gold/Red Pity Progress Bar (100% CSP-safe native <progress>) */
+.mw-pity-box {
+  max-width: 680px;
+  margin: 1.15rem auto 0;
+  padding: 0.78rem 1rem;
+  border-radius: 1rem;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(239, 68, 68, 0.14));
+  border: 1.5px solid rgba(251, 191, 36, 0.36);
+}
+
+.mw-pity-box.is-near {
+  border-color: #fbbf24;
+  box-shadow: 0 0 20px rgba(251, 191, 36, 0.35);
+}
+
+.mw-pity-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-bottom: 0.45rem;
+}
+
+.mw-pity-title {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #fde68a;
+}
+
+.mw-pity-counter {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.mw-pity-counter strong {
+  color: #fbbf24;
+  font-size: 0.96rem;
+}
+
+.mw-pity-progress {
+  width: 100%;
+  height: 11px;
+  display: block;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.75);
+}
+
+.mw-pity-progress::-webkit-progress-bar {
+  background: rgba(15, 23, 42, 0.75);
+  border-radius: 999px;
+}
+
+.mw-pity-progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #f59e0b, #ef4444, #fde047);
+  border-radius: 999px;
+  transition: width 0.35s var(--mw-ease);
+}
+
+.mw-pity-progress::-moz-progress-bar {
+  background: linear-gradient(90deg, #f59e0b, #ef4444, #fde047);
+  border-radius: 999px;
+}
+
+.mw-pity-sub {
+  margin: 0.42rem 0 0;
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.mw-pity-sub b {
+  color: #fde68a;
+}
+
+.mw-pity-badge {
+  display: inline-block;
+  margin-bottom: 0.35rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  background: linear-gradient(135deg, #f59e0b, #dc2626);
+  color: #fff;
+}
+
 /* Spin Dock */
 .mw-spin-dock {
   display: flex;

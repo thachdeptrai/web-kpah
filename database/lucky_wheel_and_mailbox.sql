@@ -136,3 +136,10 @@ CREATE TABLE IF NOT EXISTS `kp_lucky_wheel_spins` (
   KEY `idx_wheel_spin_user` (`user_id`, `id`),
   KEY `idx_wheel_spin_fame` (`is_win`, `rarity`, `id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `kp_lucky_wheel_pity` (
+  `user_id` INT NOT NULL PRIMARY KEY,
+  `pity_count` INT UNSIGNED NOT NULL DEFAULT 0,
+  `total_pity_triggers` INT UNSIGNED NOT NULL DEFAULT 0,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
