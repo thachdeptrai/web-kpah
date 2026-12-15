@@ -17,6 +17,7 @@ const KP_MAIL_TYPE_GIFTCODE = 2;
 const KP_MAIL_TYPE_LUCKY_WHEEL = 3;
 const KP_MAIL_TYPE_EVENT = 4;
 const KP_MAIL_TYPE_GLOBAL = 5;
+const KP_MAIL_TYPE_POINTS = 6;
 
 function kp_mailbox_source_label(int $type): string
 {
@@ -27,6 +28,7 @@ function kp_mailbox_source_label(int $type): string
         KP_MAIL_TYPE_LUCKY_WHEEL => 'Vòng quay',
         KP_MAIL_TYPE_EVENT => 'Sự kiện',
         KP_MAIL_TYPE_GLOBAL => 'Toàn Server',
+        KP_MAIL_TYPE_POINTS => 'Đổi Point',
     ];
     return $map[$type] ?? 'Hệ thống';
 }
@@ -40,6 +42,7 @@ function kp_mailbox_source_slug(int $type): string
         KP_MAIL_TYPE_LUCKY_WHEEL => 'wheel',
         KP_MAIL_TYPE_EVENT => 'event',
         KP_MAIL_TYPE_GLOBAL => 'global',
+        KP_MAIL_TYPE_POINTS => 'points',
     ];
     return $map[$type] ?? 'system';
 }
@@ -366,6 +369,75 @@ function kp_mailbox_encode_extra(array $extras): string
         }
     }
     return implode(';', $chunks);
+}
+
+/**
+ * Shared converter from Lucky Wheel prize / Point Shop mail payload into kp_mailbox_insert_for_char() fields.
+ * Supports primary slot (xu, luong, luong_lock, potion, gem, item, or bundle) plus optional bonus currency/extras.
+ */
+function kp_mailbox_build_reward_spec(array $spec): array
+{
+    $kind = (string) ($spec['reward_kind'] ?? '');
+    $amt = max(1, (int) ($spec['amount'] ?? 1));
+    $ref = (int) ($spec['ref_id'] ?? -1);
+    $locked = !empty($spec['is_locked']);
+    $days = max(0, (int) ($spec['expire_days'] ?? 0));
+    $cls = (int) ($spec['item_class'] ?? -1);
+
+    $r = [
+        'xu' => max(0, (int) ($spec['attach_xu'] ?? 0)),
+        'luong' => max(0, (int) ($spec['attach_luong'] ?? 0)),
+        'luong_lock' => max(0, (int) ($spec['attach_luong_lock'] ?? 0)),
+        'potion_id' => -1, 'potion_qty' => 0,
+        'gem_id' => -1, 'gem_qty' => 0, 'gem_lock' => false,
+        'item_id' => -1, 'item_class' => -1, 'item_lock' => false, 'item_days' => 0,
+        'extra_attachments' => '',
+    ];
+
+    $extras = [];
+    $rawExtra = trim((string) ($spec['extra_attachments'] ?? ''));
+    if ($rawExtra !== '') {
+        $extras = kp_mailbox_parse_extra_strict($rawExtra);
+    }
+
+    if ($kind === 'xu') {
+        $r['xu'] += $amt;
+    } elseif ($kind === 'luong') {
+        $r['luong'] += $amt;
+    } elseif ($kind === 'luong_lock') {
+        $r['luong_lock'] += $amt;
+    } elseif ($kind === 'potion') {
+        $r['potion_id'] = $ref;
+        $r['potion_qty'] = $amt;
+    } elseif ($kind === 'gem') {
+        $r['gem_id'] = $ref;
+        $r['gem_qty'] = $amt;
+        $r['gem_lock'] = $locked;
+    } elseif ($kind === 'item') {
+        $r['item_id'] = $ref;
+        $r['item_class'] = $cls;
+        $r['item_lock'] = $locked;
+        $r['item_days'] = $days;
+        if ($amt > 1) {
+            for ($i = 1; $i < min(10, $amt) && count($extras) < 15; $i++) {
+                $extras[] = ['kind' => 'I', 'id' => $ref, 'qty' => 1, 'class' => $cls, 'locked' => $locked, 'days' => $days];
+            }
+        }
+    }
+
+    $r['extra_attachments'] = kp_mailbox_encode_extra(array_slice($extras, 0, 15));
+    return $r;
+}
+
+function kp_mailbox_reward_has_attachments(array $reward): bool
+{
+    return ((int) ($reward['xu'] ?? 0)) > 0
+        || ((int) ($reward['luong'] ?? 0)) > 0
+        || ((int) ($reward['luong_lock'] ?? 0)) > 0
+        || (((int) ($reward['potion_id'] ?? -1)) >= 0 && ((int) ($reward['potion_qty'] ?? 0)) > 0)
+        || (((int) ($reward['gem_id'] ?? -1)) >= 0 && ((int) ($reward['gem_qty'] ?? 0)) > 0)
+        || ((int) ($reward['item_id'] ?? -1)) >= 0
+        || trim((string) ($reward['extra_attachments'] ?? '')) !== '';
 }
 
 function kp_mailbox_user_characters(PDO $db, int $userId): array

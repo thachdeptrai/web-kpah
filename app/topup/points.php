@@ -3,9 +3,10 @@ require __DIR__.'/../includes/bootstrap.php';
 require_once __DIR__.'/../includes/topup_core.php';
 require_once __DIR__.'/../includes/loyalty_points.php';
 require_once __DIR__.'/../includes/points_reward_display.php';
+require_once __DIR__.'/../includes/points_mailbox.php';
 require_once __DIR__.'/_layout.php';
 $user=kp_topup_user();$userId=(int)$user['id'];$csrf=kp_csrf_token();
-$error='';$notice='';$ready=false;$wallet=null;$ledger=[];$rewards=[];$redemptions=[];$rewardDisplays=[];$redeemCharacters=[];$targetEnabled=false;$redemptionTargets=[];$pointAudit=[];$tierRequired=[];$redemptionEnabled=true;
+$error='';$notice='';$autoFulfilledNotice=false;$ready=false;$wallet=null;$ledger=[];$rewards=[];$redemptions=[];$rewardDisplays=[];$redeemCharacters=[];$targetEnabled=false;$redemptionTargets=[];$pointAudit=[];$tierRequired=[];$redemptionEnabled=true;$mailPayloads=[];$hasMailboxRewards=false;$gameCatalog=['potions'=>[],'gems'=>[],'items'=>[]];
 if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
     try {
         if(!kp_csrf_check((string)($_POST['csrf']??'')))throw new RuntimeException('Phiên xác nhận hết hạn.');
@@ -16,7 +17,14 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
         if($rewardId===false||$rewardId<1)throw new RuntimeException('Quà tặng không hợp lệ.');
         $chosen=filter_var($_POST['char_id']??0,FILTER_VALIDATE_INT);
         $rid=kp_points_redeem($userId,$rewardId,(string)($_POST['token']??''),$chosen===false?0:(int)$chosen);
-        $notice='Đã ghi nhận yêu cầu đổi quà #'.$rid.'. Quản trị viên sẽ xác nhận và phát quà.';
+        $brief=kp_points_redemption_brief(kp_db(),$rid,$userId);
+        if($brief && ($brief['status']??'')==='fulfilled') {
+            $who=$brief['char_name']!==''?' nhân vật '.$brief['char_name']:'';
+            $notice='Đổi quà thành công & đã tự động duyệt đơn #'.$rid.'! Quà đã gửi thẳng về Hòm thư'.$who.' — vào game (Bản thân → Khác → Hòm thư hoặc chat /thu) để nhận vào túi.';
+            $autoFulfilledNotice=true;
+        } else {
+            $notice='Đã ghi nhận yêu cầu đổi quà #'.$rid.'. Quản trị viên sẽ xác nhận và phát quà.';
+        }
     }catch(Throwable $e){
         kp_log('player points redemption failed',$e);
         $error=$e instanceof RuntimeException?$e->getMessage():'Không thể đổi quà lúc này.';
@@ -27,9 +35,16 @@ try {
     $program=$db->query(kp_points_sql('SELECT activated_at FROM kp_points_program WHERE id=1'))->fetch(PDO::FETCH_ASSOC);
     if(!$program)throw new RuntimeException('Chưa kích hoạt chương trình.');
     $ready=true;
+    kp_points_mailbox_ensure_table($db);
     $redemptionEnabled=kp_points_redemption_enabled($db);
     $targetEnabled=kp_points_target_enabled($db);
-    if($targetEnabled)$redeemCharacters=kp_points_available_characters($db,$userId);
+    $gameCatalog=kp_game_reward_catalog($db);
+    $rewards=$db->query(kp_points_sql('SELECT id,title,description,points_cost,stock,delivery_type FROM kp_points_rewards WHERE is_active=1 ORDER BY points_cost ASC,id ASC LIMIT 80'))->fetchAll(PDO::FETCH_ASSOC);
+    $rewardDisplays=kp_point_reward_display_all($db,$rewards);
+    $mailPayloads=kp_points_mailbox_all($db,$rewards,$gameCatalog);
+    $hasMailboxRewards=count($mailPayloads)>0||count(array_filter($rewards,static fn($r)=>($r['delivery_type']??'manual')==='mailbox'))>0;
+    $tierRequired=kp_points_reward_required_tiers($db,$rewards);
+    if($targetEnabled||$hasMailboxRewards)$redeemCharacters=kp_points_available_characters($db,$userId);
     // Repair post-payment Points in case the site went offline after successful delivery.
     $st=$db->prepare("SELECT order_code,amount,created_at FROM kp_bank_orders WHERE user_id=? AND status IN ('completed','wallet_credited') AND created_at>=? ORDER BY id DESC LIMIT 150");
     $st->execute([$userId,$program['activated_at']]);
@@ -46,9 +61,6 @@ try {
     $st->execute([$userId]);$wallet=$st->fetch(PDO::FETCH_ASSOC);
     $st=$db->prepare(kp_points_sql('SELECT points_delta,source_type,note,created_at FROM kp_points_ledger WHERE user_id=? ORDER BY id DESC LIMIT 40'));
     $st->execute([$userId]);$ledger=$st->fetchAll(PDO::FETCH_ASSOC);
-    $rewards=$db->query(kp_points_sql('SELECT id,title,description,points_cost,stock FROM kp_points_rewards WHERE is_active=1 ORDER BY points_cost ASC,id ASC LIMIT 80'))->fetchAll(PDO::FETCH_ASSOC);
-    $rewardDisplays=kp_point_reward_display_all($db,$rewards);
-    $tierRequired=kp_points_reward_required_tiers($db,$rewards);
     $st=$db->prepare(kp_points_sql('SELECT id,reward_title,points_cost,status,admin_note,created_at FROM kp_points_redemptions WHERE user_id=? ORDER BY id DESC LIMIT 30'));
     $st->execute([$userId]);$redemptions=$st->fetchAll(PDO::FETCH_ASSOC);
     $redemptionTargets=kp_points_targets($db,$redemptions);
@@ -66,7 +78,7 @@ kp_topup_page_start('Điểm tích lũy','points',(string)$user['username']);
 ?>
 <section class="tp-hero"><span class="tp-kicker"><i></i> CHƯƠNG TRÌNH THÀNH VIÊN</span><h1>Point tích lũy <em>đổi quà.</em></h1><p class="tp-lead">Cứ nạp 10.000đ, bạn nhận 10 Point để dành đổi quà. Point dùng chung cho tất cả nhân vật trong tài khoản.</p></section>
 <?php if($error):?><div class="tp-alert bad" role="alert"><?=kp_e($error)?></div><?php endif;?>
-<?php if($notice):?><div class="tp-alert good" role="status"><?=kp_e($notice)?></div><?php endif;?>
+<?php if($notice):?><div class="tp-alert good" role="status"><?=kp_e($notice)?><?php if($autoFulfilledNotice):?> <a class="point-notice-mailbox-link" href="/hom-thu">Xem Hòm thư Web ↗</a><?php endif;?></div><?php endif;?>
 <?php if(!$ready):?><div class="tp-alert warning">Cửa hàng đổi quà đang chuẩn bị mở cửa. Bạn ghé lại sau nhé!</div>
 <?php else: ?>
 <?php if(!$redemptionEnabled):?>
@@ -111,18 +123,18 @@ $progress=max(0,min(100,(int)floor(($earned-$base)*100/max(1,$goal-$base))));
 <div class="tp-panel tp-mt-17"><span class="tp-eyebrow">CỬA HÀNG POINT</span><h2>Chọn phần quà yêu thích</h2>
 <?php if(!$rewards):?><p class="tp-muted">Quà mới đang được chuẩn bị. Hãy quay lại xem có gì thú vị nhé!</p><?php else: ?>
 <div class="tp-grid">
-<?php foreach($rewards as $reward):$available=($reward['stock']===null||(int)$reward['stock']>0);$requiredTier=(int)($tierRequired[(int)$reward['id']]??0);$tierLocked=(int)$memberTier['id']<$requiredTier; ?>
-<article class="tp-card point-reward-card"><?php $visual=$rewardDisplays[(int)$reward['id']]??[];$icon=kp_point_reward_icon($visual); ?><div class="point-reward-preview"><?php if($icon):?><img src="<?=kp_e($icon)?>" alt="" loading="lazy" width="72" height="72" decoding="async"><?php else:?><span class="point-reward-placeholder" aria-hidden="true">✦</span><?php endif;?><div><h3><?=kp_e($reward['title'])?></h3><?php if(isset($visual['item_id'])&&$visual['item_id']!==null):?><small>Mã vật phẩm #<?=(int)$visual['item_id']?></small><?php endif;?></div></div><p><?=kp_e($reward['description']??'')?></p><?php if($requiredTier>0):?><span class="point-tier-label">Yêu cầu hạng <?=kp_e($tiersList[$requiredTier]['name']??'Đồng')?></span><?php endif;?><?php $optLines=kp_point_reward_option_lines($visual);if($optLines):?><details class="point-reward-options"><summary>Xem <?=count($optLines)?> option / chỉ số</summary><ul><?php foreach($optLines as $opt):?><li><?=kp_e($opt)?></li><?php endforeach;?></ul></details><?php endif;?>
+<?php foreach($rewards as $reward):$ridCard=(int)$reward['id'];$available=($reward['stock']===null||(int)$reward['stock']>0);$requiredTier=(int)($tierRequired[$ridCard]??0);$tierLocked=(int)$memberTier['id']<$requiredTier;$mailCfg=$mailPayloads[$ridCard]??null;$isMailboxCard=!empty($mailCfg)&&!empty($mailCfg['enabled']);$needsChar=$targetEnabled||$isMailboxCard; ?>
+<article class="tp-card point-reward-card"><?php $visual=$rewardDisplays[$ridCard]??[];$icon=kp_points_reward_resolved_icon($visual,$mailCfg,$gameCatalog); ?><div class="point-reward-preview"><?php if($icon):?><img src="<?=kp_e($icon)?>" alt="" loading="lazy" width="72" height="72" decoding="async"><?php else:?><span class="point-reward-placeholder" aria-hidden="true">✦</span><?php endif;?><div><span class="point-reward-delivery-pill <?=$isMailboxCard?'is-auto':'is-manual'?>"><?=$isMailboxCard?'⚡ Tự động duyệt · Hòm thư':'✋ Duyệt thủ công'?></span><h3><?=kp_e($reward['title'])?></h3><?php if(isset($visual['item_id'])&&$visual['item_id']!==null):?><small>Mã vật phẩm #<?=(int)$visual['item_id']?></small><?php endif;?></div></div><p><?=kp_e($reward['description']??'')?></p><?php if($isMailboxCard&&!empty($mailCfg['attachments'])):?><div class="point-reward-mail-chips" aria-label="Quà gửi vào Hòm thư"><?php foreach($mailCfg['attachments'] as $att):?><span class="point-reward-mail-chip"><?=kp_e($att['label'])?><?php if(!empty($att['meta'])):?> <small>(<?=kp_e($att['meta'])?>)</small><?php endif;?></span><?php endforeach;?></div><?php endif;?><?php if($requiredTier>0):?><span class="point-tier-label">Yêu cầu hạng <?=kp_e($tiersList[$requiredTier]['name']??'Đồng')?></span><?php endif;?><?php $optLines=kp_point_reward_option_lines($visual);if($optLines):?><details class="point-reward-options"><summary>Xem <?=count($optLines)?> option / chỉ số</summary><ul><?php foreach($optLines as $opt):?><li><?=kp_e($opt)?></li><?php endforeach;?></ul></details><?php endif;?>
 <p><strong><?=number_format((int)$reward['points_cost'],0,',','.')?> Point</strong><?= $reward['stock']===null?'':' · Còn '.number_format((int)$reward['stock'],0,',','.') ?></p>
-<form method="post" class="tp-form point-redeem-form"><input type="hidden" name="csrf" value="<?=kp_e($csrf)?>"><input type="hidden" name="action" value="redeem"><input type="hidden" name="reward_id" value="<?=(int)$reward['id']?>"><input type="hidden" name="token" value="<?=bin2hex(random_bytes(16))?>"><?php if($targetEnabled):?><label class="tp-field"><span>Nhân vật nhận quà</span><select class="tp-input" name="char_id" required><option value="">Chọn nhân vật thuộc tài khoản</option><?php foreach($redeemCharacters as $character):?><option value="<?=(int)$character['id']?>"><?=kp_e($character['charname'])?> (#<?=(int)$character['id']?>)</option><?php endforeach;?></select></label><?php endif;?>
-<button class="tp-button" type="submit" <?= (!$redemptionEnabled||!$available||$balance<(int)$reward['points_cost']||($targetEnabled&&!$redeemCharacters)||$tierLocked)?'disabled':'' ?>><?=!$redemptionEnabled?'Đang cập nhật':(!$available?'Hết quà':($balance<(int)$reward['points_cost']?'Chưa đủ Point':($targetEnabled&&!$redeemCharacters?'Chưa có nhân vật':($tierLocked?'Chưa đủ hạng':'Đổi quà ↗'))))?></button></form>
+<form method="post" class="tp-form point-redeem-form"><input type="hidden" name="csrf" value="<?=kp_e($csrf)?>"><input type="hidden" name="action" value="redeem"><input type="hidden" name="reward_id" value="<?=$ridCard?>"><input type="hidden" name="token" value="<?=bin2hex(random_bytes(16))?>"><?php if($needsChar):?><label class="tp-field"><span>Nhân vật nhận quà<?=$isMailboxCard?' (gửi vào Hòm thư NV)':''?></span><select class="tp-input" name="char_id" required><?php if(count($redeemCharacters)!==1):?><option value="">Chọn nhân vật thuộc tài khoản</option><?php endif;?><?php foreach($redeemCharacters as $character):?><option value="<?=(int)$character['id']?>" <?=count($redeemCharacters)===1?'selected':''?>><?=kp_e($character['charname'])?> (#<?=(int)$character['id']?>)</option><?php endforeach;?></select></label><?php endif;?>
+<button class="tp-button" type="submit" <?= (!$redemptionEnabled||!$available||$balance<(int)$reward['points_cost']||($needsChar&&!$redeemCharacters)||$tierLocked)?'disabled':'' ?>><?=!$redemptionEnabled?'Đang cập nhật':(!$available?'Hết quà':($balance<(int)$reward['points_cost']?'Chưa đủ Point':($needsChar&&!$redeemCharacters?'Chưa có nhân vật':($tierLocked?'Chưa đủ hạng':($isMailboxCard?'Đổi & nhận ngay ↗':'Đổi quà ↗')))))?></button></form>
 </article>
 <?php endforeach; ?></div><?php endif; ?></div>
 </section>
 <section class="tp-section"><div class="tp-panel"><h2>Yêu cầu đổi quà</h2>
 <?php if(!$redemptions):?><p class="tp-muted">Bạn chưa đổi quà nào.</p><?php else:?>
 <div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Mã</th><th>Phần quà</th><th>Point</th><th>Trạng thái</th><th>Cập nhật</th><th>Ngày</th></tr></thead><tbody>
-<?php $redemptionLabels=['pending'=>'Đang chờ duyệt','approved'=>'Đã duyệt · chờ phát quà','delivering'=>'Admin đang phát quà','fulfilled'=>'Đã giao quà','rejected'=>'Từ chối · đã hoàn Point'];foreach($redemptions as $x):?><tr><td>#<?=(int)$x['id']?></td><td><?=kp_e($x['reward_title'])?><?php if(isset($redemptionTargets[(int)$x['id']])):$target=$redemptionTargets[(int)$x['id']];?><small> · Nhận bởi <?=kp_e($target['char_name'])?> (#<?=(int)$target['char_id']?>)</small><?php endif;?></td><td><?=number_format((int)$x['points_cost'],0,',','.')?></td><td><span class="tp-pill <?=kp_e($x['status'])?>"><?=kp_e($redemptionLabels[$x['status']]??$x['status'])?></span></td><td><?=kp_e($x['admin_note']?:($x['status']==='pending'?'Quản trị viên đang kiểm tra':'—'))?></td><td><?=kp_e($x['created_at'])?></td></tr><?php endforeach;?></tbody></table></div><?php endif;?></div></section>
+<?php $redemptionLabels=['pending'=>'Đang chờ duyệt','approved'=>'Đã duyệt · chờ phát quà','delivering'=>'Admin đang phát quà','fulfilled'=>'Đã duyệt · Gửi Hòm thư','rejected'=>'Từ chối · đã hoàn Point'];foreach($redemptions as $x):?><tr><td>#<?=(int)$x['id']?></td><td><?=kp_e($x['reward_title'])?><?php if(isset($redemptionTargets[(int)$x['id']])):$target=$redemptionTargets[(int)$x['id']];?><small> · Nhận bởi <?=kp_e($target['char_name'])?> (#<?=(int)$target['char_id']?>)</small><?php endif;?></td><td><?=number_format((int)$x['points_cost'],0,',','.')?></td><td><span class="tp-pill <?=kp_e($x['status'])?>"><?=kp_e($redemptionLabels[$x['status']]??$x['status'])?></span></td><td><?=kp_e($x['admin_note']?:($x['status']==='pending'?'Quản trị viên đang kiểm tra':'—'))?><?php if($x['status']==='fulfilled'):?> <a class="point-table-mail-link" href="/hom-thu">Hòm thư ↗</a><?php endif;?></td><td><?=kp_e($x['created_at'])?></td></tr><?php endforeach;?></tbody></table></div><?php endif;?></div></section>
 <section class="tp-section"><div class="tp-panel"><h2>Lịch sử Point</h2>
 <?php if(!$ledger):?><p class="tp-muted">Chưa có giao dịch Point.</p><?php else:?>
 <div class="tp-table-wrap"><table class="tp-table"><thead><tr><th>Thời gian</th><th>Hoạt động</th><th>Point</th></tr></thead><tbody>

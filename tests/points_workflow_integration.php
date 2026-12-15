@@ -12,7 +12,7 @@ if(getenv('KPAH_POINTS_DB_NAME')==='kpah_route_points_test'){
  if($schema!=='kpah_route_test')throw new RuntimeException('The game database was changed by Point routing');
 }
 
-foreach([KP_ROOT.'/database/loyalty_points.sql',KP_ROOT.'/database/user_center.sql',KP_ROOT.'/database/points_stage1_reward_display.sql',KP_ROOT.'/database/points_stage2_redemption_events.sql',KP_ROOT.'/database/points_stage3_redemption_targets.sql',KP_ROOT.'/database/points_stage4_audit.sql',KP_ROOT.'/database/points_stage6_tiers.sql',KP_ROOT.'/database/points_stage7_redemption_control.sql'] as $file){
+foreach([KP_ROOT.'/database/loyalty_points.sql',KP_ROOT.'/database/user_center.sql',KP_ROOT.'/database/points_stage1_reward_display.sql',KP_ROOT.'/database/points_stage2_redemption_events.sql',KP_ROOT.'/database/points_stage3_redemption_targets.sql',KP_ROOT.'/database/points_stage4_audit.sql',KP_ROOT.'/database/points_stage6_tiers.sql',KP_ROOT.'/database/points_stage7_redemption_control.sql',KP_ROOT.'/database/points_stage9_mailbox_delivery.sql'] as $file){
     $sql=preg_replace('/^--.*$/m','',file_get_contents($file));
     if(basename($file)==='user_center.sql'){
        // In CI Point uses an isolated schema, never the fixture game schema.
@@ -37,7 +37,7 @@ if(getenv('KPAH_POINTS_DB_NAME')==='kpah_route_points_test'){
 
 
 $db->exec(kp_center_sql('DELETE FROM kp_admin_notifications'));$db->exec(kp_center_sql('DELETE FROM kp_user_notifications'));$db->exec(kp_points_sql('DELETE FROM kp_points_ledger'));
-$db->exec(kp_points_sql('DELETE FROM kp_points_redemption_events'));$db->exec(kp_points_sql('DELETE FROM kp_points_redemption_targets'));$db->exec(kp_points_sql('DELETE FROM kp_points_audit'));$db->exec(kp_points_sql('DELETE FROM kp_points_reward_tiers'));$db->exec(kp_points_sql('DELETE FROM kp_points_redemptions'));$db->exec(kp_points_sql('DELETE FROM kp_points_rewards'));$db->exec(kp_points_sql('DELETE FROM kp_points_wallet'));
+$db->exec(kp_points_sql('DELETE FROM kp_points_redemption_events'));$db->exec(kp_points_sql('DELETE FROM kp_points_redemption_targets'));$db->exec(kp_points_sql('DELETE FROM kp_points_audit'));$db->exec(kp_points_sql('DELETE FROM kp_points_reward_tiers'));$db->exec(kp_points_sql('DELETE FROM kp_points_reward_mail_payload'));$db->exec(kp_points_sql('DELETE FROM kp_points_redemptions'));$db->exec(kp_points_sql('DELETE FROM kp_points_rewards'));$db->exec(kp_points_sql('DELETE FROM kp_points_wallet'));
 point_ok(kp_points_redemption_control_ready($db),'stage 7 global switch table is installed');
 point_ok(kp_points_redemption_enabled($db),'stage 7 defaults to enabled');
 point_ok(kp_points_redemption_set_enabled($db,false,1),'admin can disable Point redemption');
@@ -190,4 +190,43 @@ point_ok(kp_center_prune_security($db)>=2,'cleanup deletes expired events across
 point_ok((int)$db->query(kp_center_sql("SELECT COUNT(*) FROM kp_user_security_events WHERE device_label IN ('retention-old','retention-other-old')"))->fetchColumn()===0,'old events physically removed');
 point_ok((int)$db->query(kp_center_sql("SELECT COUNT(*) FROM kp_user_security_events WHERE device_label='retention-recent'"))->fetchColumn()===1,'recent event retained');
 point_ok((int)$db->query(kp_center_sql('SELECT COUNT(*) FROM kp_user_notifications'))->fetchColumn()===$beforeNotices,'retention does not touch inboxes');
+// Stage 9: Auto-approve and direct kpah_mail delivery on Point Shop redemption.
+$db->prepare(kp_points_sql('INSERT INTO kp_points_rewards (title,description,points_cost,stock,delivery_type,is_active) VALUES (?,?,?,?,?,1)'))
+   ->execute(['Gói Quà Tự Động CI','Kiểm thử duyệt tự động & gửi Hòm thư',50,2,'mailbox']);
+$autoReward=(int)$db->lastInsertId();
+$autoPayload=kp_points_mailbox_payload_input([
+    'delivery_mode'=>'mailbox',
+    'mail_reward_kind'=>'gem',
+    'mail_ref_id'=>'266',
+    'mail_amount'=>'2',
+    'mail_is_locked'=>'1',
+    'mail_attach_luong'=>'100',
+    'mail_box_expire_days'=>'30',
+]);
+kp_points_mailbox_save($db,$autoReward,$autoPayload);
+$balBeforeAuto=(int)$db->query(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id=101'))->fetchColumn();
+$adminUnreadBefore=(int)$db->query(kp_center_sql('SELECT COUNT(*) FROM kp_admin_notifications WHERE is_read=0'))->fetchColumn();
+$autoTok='99999999999999999999999999999999';
+$autoRid=kp_points_redeem(101,$autoReward,$autoTok,101);
+$autoRow=$db->query(kp_points_sql('SELECT status,admin_note FROM kp_points_redemptions WHERE id='.$autoRid))->fetch(PDO::FETCH_ASSOC);
+point_ok($autoRow && $autoRow['status']==='fulfilled','stage 9 auto-mailbox redemption immediately approves as fulfilled');
+point_ok(strpos((string)$autoRow['admin_note'],'Hòm thư #')!==false,'stage 9 records mail ID in admin_note');
+point_ok((int)$db->query(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id=101'))->fetchColumn()===$balBeforeAuto-50,'stage 9 deducts exact Point cost once');
+point_ok((int)$db->query(kp_points_sql('SELECT stock FROM kp_points_rewards WHERE id='.$autoReward))->fetchColumn()===1,'stage 9 decrements finite stock');
+point_ok((int)$db->query(kp_center_sql('SELECT COUNT(*) FROM kp_admin_notifications WHERE is_read=0'))->fetchColumn()===$adminUnreadBefore,'stage 9 does not emit pending-approval admin spam notification');
+point_ok((int)$db->query(kp_center_sql("SELECT COUNT(*) FROM kp_user_notifications WHERE user_id=101 AND link_path='/hom-thu'"))->fetchColumn()===1,'stage 9 sends user notification linking directly to /hom-thu');
+$mailDelivered=$db->query("SELECT mail_type,sender_name,recipient_char_id,attach_gem_id,attach_gem_qty,attach_gem_lock,attach_luong,is_claimed FROM kpah_mail WHERE title='Quà Đổi Point #".$autoRid."' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+point_ok($mailDelivered && (int)$mailDelivered['mail_type']===KP_MAIL_TYPE_POINTS && $mailDelivered['sender_name']==='Đổi Point'
+ && (int)$mailDelivered['recipient_char_id']===101 && (int)$mailDelivered['attach_gem_id']===266
+ && (int)$mailDelivered['attach_gem_qty']===2 && (int)$mailDelivered['attach_gem_lock']===1
+ && (int)$mailDelivered['attach_luong']===100 && (int)$mailDelivered['is_claimed']===0,
+ 'stage 9 inserts exact gift mail into kpah_mail ready for in-game/web claim');
+$mailCountBeforeReplay=(int)$db->query("SELECT COUNT(*) FROM kpah_mail WHERE title='Quà Đổi Point #".$autoRid."'")->fetchColumn();
+point_ok(kp_points_redeem(101,$autoReward,$autoTok,101)===$autoRid,'stage 9 request token replay returns same redemption');
+point_ok((int)$db->query("SELECT COUNT(*) FROM kpah_mail WHERE title='Quà Đổi Point #".$autoRid."'")->fetchColumn()===$mailCountBeforeReplay,'stage 9 replay never sends duplicate mail');
+$rejectBlocked=false;
+try {kp_points_review_redemption($autoRid,1,'rejected','Không thể hoàn đơn đã auto gửi thư');}
+catch(RuntimeException $e){$rejectBlocked=true;}
+point_ok($rejectBlocked,'stage 9 blocks rejecting/refunding an already auto-fulfilled mailbox redemption');
+
 echo "Point workflow integration PASS\n";

@@ -371,39 +371,7 @@ function kp_wheel_compute_odds(array $config, array $prizes): array
 
 function kp_wheel_prize_to_mail_reward(array $prize): array
 {
-    $kind = (string) $prize['reward_kind'];
-    $amt = max(1, (int) ($prize['amount'] ?? 1));
-    $ref = (int) ($prize['ref_id'] ?? -1);
-    $locked = !empty($prize['is_locked']);
-    $days = max(0, (int) ($prize['expire_days'] ?? 0));
-    $cls = (int) ($prize['item_class'] ?? -1);
-
-    $r = [
-        'xu' => 0, 'luong' => 0, 'luong_lock' => 0,
-        'potion_id' => -1, 'potion_qty' => 0,
-        'gem_id' => -1, 'gem_qty' => 0, 'gem_lock' => false,
-        'item_id' => -1, 'item_class' => -1, 'item_lock' => false, 'item_days' => 0,
-        'extra_attachments' => '',
-    ];
-    if ($kind === 'xu') $r['xu'] = $amt;
-    elseif ($kind === 'luong') $r['luong'] = $amt;
-    elseif ($kind === 'luong_lock') $r['luong_lock'] = $amt;
-    elseif ($kind === 'potion') { $r['potion_id'] = $ref; $r['potion_qty'] = $amt; }
-    elseif ($kind === 'gem') { $r['gem_id'] = $ref; $r['gem_qty'] = $amt; $r['gem_lock'] = $locked; }
-    elseif ($kind === 'item') {
-        $r['item_id'] = $ref;
-        $r['item_class'] = $cls;
-        $r['item_lock'] = $locked;
-        $r['item_days'] = $days;
-        if ($amt > 1) {
-            $extras = [];
-            for ($i = 1; $i < min(10, $amt); $i++) {
-                $extras[] = ['kind' => 'I', 'id' => $ref, 'qty' => 1, 'class' => $cls, 'locked' => $locked, 'days' => $days];
-            }
-            $r['extra_attachments'] = kp_mailbox_encode_extra($extras);
-        }
-    }
-    return $r;
+    return kp_mailbox_build_reward_spec($prize);
 }
 
 function kp_wheel_user_pity(PDO $db, int $userId): array

@@ -9,6 +9,7 @@
 if (!defined('KP_ROOT')) { http_response_code(403); exit; }
 require_once __DIR__.'/points_reward_display.php';
 require_once __DIR__.'/points_tiers.php';
+require_once __DIR__.'/points_mailbox.php';
 
 function kp_points_admin_delete_reward(PDO $db, int $rewardId): string {
     if ($rewardId < 1) throw new InvalidArgumentException('Mã quà không hợp lệ.');
@@ -16,7 +17,8 @@ function kp_points_admin_delete_reward(PDO $db, int $rewardId): string {
     $db->beginTransaction();
     try {
         // Lock the same reward row as kp_points_redeem() to serialize redeem/delete.
-        $st=$db->prepare(kp_points_sql('SELECT title FROM kp_points_rewards WHERE id=? FOR UPDATE'));
+        $forUpd = kp_mailbox_is_sqlite($db) ? '' : ' FOR UPDATE';
+        $st=$db->prepare(kp_points_sql('SELECT title FROM kp_points_rewards WHERE id=?'.$forUpd));
         $st->execute([$rewardId]);
         $title=$st->fetchColumn();
         if ($title===false) throw new RuntimeException('Không tìm thấy quà hoặc quà đã được xóa.');
@@ -35,6 +37,10 @@ function kp_points_admin_delete_reward(PDO $db, int $rewardId): string {
         }
         if (kp_points_tier_enabled($db)) {
             $st=$db->prepare(kp_points_sql('DELETE FROM kp_points_reward_tiers WHERE reward_id=?'));
+            $st->execute([$rewardId]);
+        }
+        if (kp_points_mailbox_table_available($db)) {
+            $st=$db->prepare(kp_points_sql('DELETE FROM kp_points_reward_mail_payload WHERE reward_id=?'));
             $st->execute([$rewardId]);
         }
         $st=$db->prepare(kp_points_sql('DELETE FROM kp_points_rewards WHERE id=?'));

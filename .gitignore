@@ -21,6 +21,7 @@ storage/ratelimit/*
 !database/verify_schema.sql
 !database/giftcode_item_options.sql
 !database/lucky_wheel_and_mailbox.sql
+!database/points_stage9_mailbox_delivery.sql
 *.sqlite
 *.sqlite3
 *.db

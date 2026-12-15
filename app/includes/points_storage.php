@@ -21,7 +21,7 @@ function kp_points_sql(string $sql, ?string $schemaOverride=null): string {
     if($schema==='')return $sql;
     if(!preg_match('/^[A-Za-z0-9_]{1,64}$/D',$schema))
         throw new InvalidArgumentException('Tên database Point không hợp lệ.');
-    $tables='(?:wallet|ledger|rewards|redemptions|program|reward_display|redemption_events|redemption_targets|audit|reward_tiers|redemption_control)';
+    $tables='(?:wallet|ledger|rewards|redemptions|program|reward_display|redemption_events|redemption_targets|audit|reward_tiers|redemption_control|reward_mail_payload)';
     // SHOW TABLES LIKE normally queries only the default database.
     if(preg_match('/^\s*SHOW\s+TABLES\s+LIKE\s+["\'](kp_points_'.$tables.')["\']\s*$/i',$sql,$m)) {
         return "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA='".$schema."' AND TABLE_NAME='".$m[1]."' LIMIT 1";

@@ -5,8 +5,18 @@
 if (!defined('KP_ROOT')) { http_response_code(403); exit; }
 
 function kp_points_redemption_control_ready(PDO $db): bool {
-    $st=$db->query(kp_points_sql("SHOW TABLES LIKE 'kp_points_redemption_control'"));
-    return $st!==false && $st->fetchColumn()!==false;
+    try {
+        if (strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME)) === 'sqlite') {
+            $schema = kp_points_schema_name();
+            $prefix = $schema !== '' ? ('`' . $schema . '`.') : '';
+            $st = $db->query("SELECT name FROM {$prefix}sqlite_master WHERE type='table' AND name='kp_points_redemption_control' LIMIT 1");
+            return $st !== false && $st->fetchColumn() !== false;
+        }
+        $st=$db->query(kp_points_sql("SHOW TABLES LIKE 'kp_points_redemption_control'"));
+        return $st!==false && $st->fetchColumn()!==false;
+    } catch (Throwable $e) {
+        return false;
+    }
 }
 
 /** Default-enabled on installations not yet migrated (backwards compatible).
@@ -15,7 +25,8 @@ function kp_points_redemption_control_ready(PDO $db): bool {
  */
 function kp_points_redemption_enabled(PDO $db, bool $lock=false): bool {
     if (!kp_points_redemption_control_ready($db)) return true;
-    $sql='SELECT is_enabled FROM kp_points_redemption_control WHERE id=1'.($lock?' FOR UPDATE':'');
+    $forUpd=($lock && strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME)) !== 'sqlite')?' FOR UPDATE':'';
+    $sql='SELECT is_enabled FROM kp_points_redemption_control WHERE id=1'.$forUpd;
     $st=$db->query(kp_points_sql($sql));
     $status=$st->fetchColumn();
     // If migration table exists but control row is missing, fail closed.

@@ -6,6 +6,7 @@ require_once __DIR__.'/points_recipient.php';
 require_once __DIR__.'/points_audit.php';
 require_once __DIR__.'/points_tiers.php';
 require_once __DIR__.'/points_redemption_control.php';
+require_once __DIR__.'/points_mailbox.php';
 
 /** Exactly one ledger row per verified payment, under an InnoDB transaction. */
 function kp_points_award(int $userId, string $source, string $reference, int $amountVnd, $orderCreatedAt): bool {
@@ -53,10 +54,23 @@ function kp_points_award(int $userId, string $source, string $reference, int $am
     } catch(Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
 }
 
-function kp_points_redeem(int $userId, int $rewardId, string $requestToken, int $charId=0): int {
+function kp_points_redeem(int $userId, int $rewardId, string $requestToken, int $charId=0, ?PDO $dbOverride=null): int {
     if ($userId < 1 || $rewardId < 1 || !preg_match('/^[a-f0-9]{32}$/D',$requestToken))
         throw new InvalidArgumentException('Yêu cầu đổi quà không hợp lệ.');
-    $db=kp_db();
+    $db=$dbOverride??kp_db();
+    // Ensure metadata/mailbox tables BEFORE beginTransaction() so MySQL never hits an implicit-commit DDL inside tx.
+    kp_points_mailbox_ensure_table($db);
+    $preReward=$db->prepare(kp_points_sql('SELECT delivery_type FROM kp_points_rewards WHERE id=? LIMIT 1'));
+    $preReward->execute([$rewardId]);
+    $preDelivery=(string)($preReward->fetchColumn() ?: 'manual');
+    $preMailPayload=kp_points_mailbox_for_reward($db,$rewardId);
+    if ($preMailPayload!==null || $preDelivery==='mailbox') {
+        kp_mailbox_ensure_tables($db);
+    }
+
+    $insertIgnore=kp_mailbox_is_sqlite($db)?'INSERT OR IGNORE INTO':'INSERT IGNORE INTO';
+    $forUpd=kp_mailbox_is_sqlite($db)?'':' FOR UPDATE';
+
     $db->beginTransaction();
     try {
         $st=$db->prepare(kp_points_sql('SELECT id,user_id FROM kp_points_redemptions WHERE request_token=? LIMIT 1'));
@@ -69,26 +83,47 @@ function kp_points_redeem(int $userId, int $rewardId, string $requestToken, int 
         // but block every NEW redemption before touching stock or balances.
         if(!kp_points_redemption_enabled($db,true))
             throw new RuntimeException('Chức năng hiện đang cập nhật');
-        $target=null;
-        if(kp_points_target_enabled($db))$target=kp_points_validate_character($db,$userId,$charId);
-        $st=$db->prepare(kp_points_sql('SELECT id,title,points_cost,stock FROM kp_points_rewards WHERE id=? AND is_active=1 FOR UPDATE'));
+
+        $stAcc=$db->prepare('SELECT id,ban FROM team_user WHERE id=? LIMIT 1');
+        $stAcc->execute([$userId]);
+        $acc=$stAcc->fetch(PDO::FETCH_ASSOC);
+        if(!$acc || (int)$acc['ban']!==0)throw new RuntimeException('Tài khoản không hợp lệ hoặc đang bị khóa.');
+
+        $st=$db->prepare(kp_points_sql('SELECT id,title,points_cost,stock,delivery_type FROM kp_points_rewards WHERE id=? AND is_active=1'.$forUpd));
         $st->execute([$rewardId]);$reward=$st->fetch(PDO::FETCH_ASSOC);
         if(!$reward)throw new RuntimeException('Quà tặng này chưa mở đổi.');
         $cost=(int)$reward['points_cost'];
         if($cost<1)throw new RuntimeException('Giá Point không hợp lệ.');
         if($reward['stock']!==null && (int)$reward['stock']<1)throw new RuntimeException('Quà đã hết.');
-        $db->prepare(kp_points_sql('INSERT IGNORE INTO kp_points_wallet (user_id) VALUES (?)'))->execute([$userId]);
-        $st=$db->prepare(kp_points_sql('SELECT balance,total_earned FROM kp_points_wallet WHERE user_id=? FOR UPDATE'));
+
+        $mailPayload=kp_points_mailbox_for_reward($db,$rewardId);
+        $isAutoMailbox=($mailPayload!==null) || ((string)($reward['delivery_type']??'manual')==='mailbox');
+        $mailReward=null;
+        if($isAutoMailbox) {
+            if(!$mailPayload)throw new RuntimeException('Cấu hình quà gửi tự động Hòm thư chưa hoàn tất. Vui lòng báo quản trị viên.');
+            $mailReward=kp_points_mailbox_to_mail_reward($mailPayload);
+            if(!kp_mailbox_reward_has_attachments($mailReward)) {
+                throw new RuntimeException('Phần thưởng chưa có vật phẩm/tiền tệ gửi Hòm thư hợp lệ.');
+            }
+        }
+
+        $target=null;
+        if($isAutoMailbox || kp_points_target_enabled($db))$target=kp_points_validate_character($db,$userId,$charId);
+
+        $db->prepare(kp_points_sql($insertIgnore.' kp_points_wallet (user_id) VALUES (?)'))->execute([$userId]);
+        $st=$db->prepare(kp_points_sql('SELECT balance,total_earned FROM kp_points_wallet WHERE user_id=?'.$forUpd));
         $st->execute([$userId]);$wallet=$st->fetch(PDO::FETCH_ASSOC);
         if(!$wallet || (int)$wallet['balance']<$cost)throw new RuntimeException('Bạn chưa đủ Point để đổi quà.');
         $balance=(int)$wallet['balance'];
         if(kp_points_member_tier((int)$wallet['total_earned'])['id']<kp_points_reward_min_tier($db,$rewardId)){
             throw new RuntimeException('Hạng thành viên chưa đủ để đổi phần quà này.');
         }
-        $st=$db->prepare(kp_points_sql('INSERT INTO kp_points_redemptions (user_id,reward_id,reward_title,points_cost,request_token,status) VALUES (?,?,?,?,?,?)'));
-        $st->execute([$userId,$rewardId,$reward['title'],$cost,$requestToken,'pending']);
+
+        $initialStatus=$isAutoMailbox?'fulfilled':'pending';
+        $st=$db->prepare(kp_points_sql('INSERT INTO kp_points_redemptions (user_id,reward_id,reward_title,points_cost,request_token,status,admin_note) VALUES (?,?,?,?,?,?,?)'));
+        $st->execute([$userId,$rewardId,$reward['title'],$cost,$requestToken,$initialStatus,'']);
         $id=(int)$db->lastInsertId();
-        if($target!==null)kp_points_save_target($db,$id,$target);
+        if($target!==null && kp_points_target_enabled($db))kp_points_save_target($db,$id,$target);
         $st=$db->prepare(kp_points_sql('UPDATE kp_points_wallet SET balance=balance-?,total_spent=total_spent+? WHERE user_id=? AND balance>=?'));
         $st->execute([$cost,$cost,$userId,$cost]);
         if($st->rowCount()!==1)throw new RuntimeException('Không trừ được Point.');
@@ -98,22 +133,61 @@ function kp_points_redeem(int $userId, int $rewardId, string $requestToken, int 
             if($st->rowCount()!==1)throw new RuntimeException('Quà đã hết.');
         }
         $st=$db->prepare(kp_points_sql('INSERT INTO kp_points_ledger (user_id,points_delta,source_type,source_ref,note) VALUES (?,?,?,?,?)'));
-        $st->execute([$userId,-$cost,'redeem',(string)$id,'Đổi quà: '.$reward['title']]);
+        $st->execute([$userId,-$cost,'redeem',(string)$id,($isAutoMailbox?'Đổi quà tự động (Hòm thư): ':'Đổi quà: ').$reward['title']]);
         kp_points_audit_append($db,$userId,null,$id,'redeem',(string)$id,-$cost,(int)$balance,(int)$balance-$cost);
-        $db->commit();
-        try {
-            kp_center_notify($userId,'Yêu cầu đổi quà đang chờ duyệt',
-                'Đơn #'.$id.' · '.$reward['title'].' đã được gửi. Point đã được giữ và quản trị viên sẽ kiểm tra.',
-                'gift','/diem-tich-luy');
-        } catch(Throwable $notifyError) {
-            if(function_exists('kp_log'))kp_log('Point redeem user notification failed after commit',$notifyError);
+
+        $mailId=0;
+        if($isAutoMailbox && $target!==null && $mailReward!==null) {
+            $mailTitle='Quà Đổi Point #'.$id;
+            $mailBody='Chúc mừng nhân vật '.$target['charname'].' đã đổi thành công "'
+                     .$reward['title'].'" ('.number_format($cost,0,',','.').' Point) cho đơn #'.$id
+                     .'. Vào Bản thân → Khác → Hòm thư (hoặc chat /thu) để nhận vào túi!';
+            $mailId=kp_mailbox_insert_for_char(
+                $db,
+                KP_MAIL_TYPE_POINTS,
+                'Đổi Point',
+                (int)$target['id'],
+                (string)$target['charname'],
+                $mailTitle,
+                $mailBody,
+                $mailReward,
+                max(0,(int)($mailPayload['mail_expire_days']??30))
+            );
+            $autoNote='Tự động duyệt · NV '.$target['charname'].' · Hòm thư #'.$mailId;
+            $db->prepare(kp_points_sql('UPDATE kp_points_redemptions SET admin_note=? WHERE id=?'))
+               ->execute([$autoNote,$id]);
+            if(kp_points_workflow_enabled($db)){
+                $stEv=$db->prepare(kp_points_sql('INSERT INTO kp_points_redemption_events (redemption_id,actor_admin_id,from_status,to_status,note) VALUES (?,?,?,?,?)'));
+                $stEv->execute([$id,0,'pending','fulfilled','Hệ thống tự động duyệt & gửi Hòm thư #'.$mailId]);
+            }
+            kp_points_audit_append($db,$userId,null,$id,'fulfilled','mail:'.$mailId,0,(int)$balance-$cost,(int)$balance-$cost);
         }
-        try {
-            kp_admin_notify('Có 1 đơn đổi quà đang chờ duyệt',
-                'Đơn #'.$id.' · tài khoản ID '.$userId.' yêu cầu đổi '.$reward['title'].'.',
-                'reward','/quan-tri/diem-tich-luy');
-        } catch(Throwable $notifyError) {
-            if(function_exists('kp_log'))kp_log('Point redeem admin notification failed after commit',$notifyError);
+
+        $db->commit();
+        if($isAutoMailbox && $target!==null) {
+            try {
+                $notifyRewardTitle=kp_mailbox_clean_text((string)$reward['title'],80);
+                $notifyBody='Đơn #'.$id.' · '.$notifyRewardTitle.' đã tự duyệt và gửi vào Hòm thư NV '
+                           .$target['charname'].' (Thư #'.$mailId.'). Mở /thu trong game để nhận!';
+                kp_center_notify($userId,'Đổi quà · Đã gửi Hòm thư',$notifyBody,'gift','/hom-thu');
+            } catch(Throwable $notifyError) {
+                if(function_exists('kp_log'))kp_log('Point auto-redeem user notification failed after commit',$notifyError);
+            }
+        } else {
+            try {
+                kp_center_notify($userId,'Yêu cầu đổi quà đang chờ duyệt',
+                    'Đơn #'.$id.' · '.$reward['title'].' đã được gửi. Point đã được giữ và quản trị viên sẽ kiểm tra.',
+                    'gift','/diem-tich-luy');
+            } catch(Throwable $notifyError) {
+                if(function_exists('kp_log'))kp_log('Point redeem user notification failed after commit',$notifyError);
+            }
+            try {
+                kp_admin_notify('Có 1 đơn đổi quà đang chờ duyệt',
+                    'Đơn #'.$id.' · tài khoản ID '.$userId.' yêu cầu đổi '.$reward['title'].'.',
+                    'reward','/quan-tri/diem-tich-luy');
+            } catch(Throwable $notifyError) {
+                if(function_exists('kp_log'))kp_log('Point redeem admin notification failed after commit',$notifyError);
+            }
         }
         return $id;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
@@ -132,17 +206,19 @@ function kp_points_workflow_enabled(PDO $db): bool {
  * Rejection with atomic refund is allowed before delivery begins only.
  * Existing installations without the optional migration retain legacy review.
  */
-function kp_points_review_redemption(int $redemptionId, int $adminId, string $action, string $note): string {
+function kp_points_review_redemption(int $redemptionId, int $adminId, string $action, string $note, ?PDO $dbOverride=null): string {
     $note=trim($note);
     if($redemptionId<1 || $adminId<1
         || !in_array($action,['approved','delivering','fulfilled','rejected'],true)
         || $note==='' || strlen($note)>200)
         throw new InvalidArgumentException('Xác nhận đổi quà không hợp lệ.');
-    $db=kp_db();
+    $db=$dbOverride??kp_db();
     $advanced=kp_points_workflow_enabled($db);
+    $insertIgnore=kp_mailbox_is_sqlite($db)?'INSERT OR IGNORE INTO':'INSERT IGNORE INTO';
+    $forUpd=kp_mailbox_is_sqlite($db)?'':' FOR UPDATE';
     $db->beginTransaction();
     try {
-        $st=$db->prepare(kp_points_sql('SELECT * FROM kp_points_redemptions WHERE id=? FOR UPDATE'));
+        $st=$db->prepare(kp_points_sql('SELECT * FROM kp_points_redemptions WHERE id=?'.$forUpd));
         $st->execute([$redemptionId]);$redemption=$st->fetch(PDO::FETCH_ASSOC);
         if(!$redemption)throw new RuntimeException('Không tìm thấy yêu cầu đổi quà.');
         $old=(string)$redemption['status'];
@@ -154,8 +230,8 @@ function kp_points_review_redemption(int $redemptionId, int $adminId, string $ac
         }
         if($action==='rejected'){
             $userId=(int)$redemption['user_id'];$cost=(int)$redemption['points_cost'];
-            $db->prepare(kp_points_sql('INSERT IGNORE INTO kp_points_wallet (user_id) VALUES (?)'))->execute([$userId]);
-            $st=$db->prepare(kp_points_sql('SELECT total_spent FROM kp_points_wallet WHERE user_id=? FOR UPDATE'));
+            $db->prepare(kp_points_sql($insertIgnore.' kp_points_wallet (user_id) VALUES (?)'))->execute([$userId]);
+            $st=$db->prepare(kp_points_sql('SELECT total_spent FROM kp_points_wallet WHERE user_id=?'.$forUpd));
             $st->execute([$userId]);$spent=$st->fetchColumn();
             if($spent===false||(int)$spent<$cost)throw new RuntimeException('Ví Point không khớp để hoàn trả.');
             $st=$db->prepare(kp_points_sql('INSERT INTO kp_points_ledger (user_id,points_delta,source_type,source_ref,note) VALUES (?,?,?,?,?)'));

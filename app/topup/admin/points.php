@@ -6,9 +6,10 @@ require_once __DIR__.'/../../includes/points_reward_display.php';
 require_once __DIR__.'/../../includes/points_reward_picker.php';
 require_once __DIR__.'/../../includes/points_reconciliation.php';
 require_once __DIR__.'/../../includes/points_reward_admin.php';
+require_once __DIR__.'/../../includes/points_mailbox.php';
 require_once __DIR__.'/../_layout.php';
 
-$admin=kp_topup_admin();$csrf=kp_csrf_token();$error='';$redemptions=[];$rewards=[];$ledger=[];$adminNotices=[];$ready=false;$rewardDisplays=[];$rewardVisualReady=false;$workflowEnabled=false;$redemptionTargets=[];$recipientEnabled=false;$pointAudit=[];$pointReconcile=[];$tierRequired=[];$tiersReady=false;$pointPickerCatalog=null;$pointPickerError='';$rewardUsed=[];$redemptionControlReady=false;$redemptionEnabled=true;
+$admin=kp_topup_admin();$csrf=kp_csrf_token();$error='';$redemptions=[];$rewards=[];$ledger=[];$adminNotices=[];$ready=false;$rewardDisplays=[];$rewardVisualReady=false;$workflowEnabled=false;$redemptionTargets=[];$recipientEnabled=false;$pointAudit=[];$pointReconcile=[];$tierRequired=[];$tiersReady=false;$pointPickerCatalog=null;$pointPickerError='';$rewardUsed=[];$redemptionControlReady=false;$redemptionEnabled=true;$mailPayloads=[];$gameCatalog=['potions'=>[],'gems'=>[],'items'=>[]];
 
 function kp_admin_points_reward_input(): array {
     $title=trim((string)($_POST['title']??''));$description=trim((string)($_POST['description']??''));
@@ -17,6 +18,100 @@ function kp_admin_points_reward_input(): array {
     if($title===''||strlen($title)>120||strlen($description)>1500||$cost===false||$cost<1||$cost>100000000
         ||($stockInput!==''&&($stock===false||$stock<0||$stock>100000000)))throw new RuntimeException('Thông tin quà không hợp lệ.');
     return [$title,$description,$cost,$stock];
+}
+
+function kp_admin_render_mailbox_editor(?array $payload, bool $isCreate): void {
+    $isMailbox=$isCreate?true:(!empty($payload)&&!empty($payload['enabled']));
+    $kind=(string)($payload['reward_kind']??'item');
+    $refVal=($payload&&isset($payload['ref_id'])&&(int)$payload['ref_id']>=0)?(string)(int)$payload['ref_id']:'';
+    $amountVal=(int)($payload['amount']??1);
+    $itemClass=(int)($payload['item_class']??-1);
+    $isLocked=!empty($payload['is_locked']);
+    $expireDays=(int)($payload['expire_days']??0);
+    $boxDays=(int)($payload['mail_expire_days']??30);
+    $attXu=(int)($payload['attach_xu']??0);
+    $attLuong=(int)($payload['attach_luong']??0);
+    $attLuongLock=(int)($payload['attach_luong_lock']??0);
+    $extra=(string)($payload['extra_attachments']??'');
+    $hasCombo=$kind==='bundle'||$attXu>0||$attLuong>0||$attLuongLock>0||$extra!=='';
+    ?>
+    <div class="point-mailbox-editor<?=$isMailbox?' is-mailbox':''?>" data-point-mailbox-editor>
+      <div class="point-mailbox-modes" role="radiogroup" aria-label="Hình thức duyệt và phát quà">
+        <label class="point-mailbox-mode">
+          <input type="radio" name="delivery_mode" value="mailbox" <?=$isMailbox?'checked':''?>>
+          <span><strong>⚡ Tự động duyệt · Gửi Hòm thư</strong><small>Khách đổi là duyệt xong ngay &amp; gửi thẳng vào Hòm thư nhân vật</small></span>
+        </label>
+        <label class="point-mailbox-mode">
+          <input type="radio" name="delivery_mode" value="manual" <?=!$isMailbox?'checked':''?>>
+          <span><strong>✋ Duyệt thủ công</strong><small>Đơn chờ Admin kiểm tra và phát tay trong game</small></span>
+        </label>
+      </div>
+      <div class="point-mailbox-fields" data-pmb-fields <?=!$isMailbox?'hidden':''?>>
+        <div class="point-mailbox-preview" data-pmb-preview aria-live="polite"></div>
+        <div class="tp-grid two">
+          <label class="tp-field">
+            <span>Loại quà gửi tự động</span>
+            <select class="tp-input" name="mail_reward_kind">
+              <?php foreach(kp_points_mailbox_kinds() as $kVal=>$kLabel):?>
+                <option value="<?=kp_e($kVal)?>" <?=$kind===$kVal?'selected':''?>><?=kp_e($kLabel)?></option>
+              <?php endforeach;?>
+            </select>
+          </label>
+          <label class="tp-field" data-pmb-amount-wrap>
+            <span>Số lượng nhận / lần đổi</span>
+            <input class="tp-input" type="number" name="mail_amount" min="1" max="2000000000" value="<?=$amountVal?>">
+          </label>
+        </div>
+        <div class="point-mailbox-picker" data-pmb-picker-wrap>
+          <div class="tp-grid two">
+            <label class="tp-field">
+              <span>Tìm nhanh Tên hoặc ID (data_item / potion / ngọc)</span>
+              <input class="tp-input" type="search" data-pmb-search placeholder="VD: phượng hoàng, hoa tuyết, ngọc 7...">
+            </label>
+            <label class="tp-field">
+              <span>ID mẫu gửi Hòm thư</span>
+              <input class="tp-input" type="number" name="mail_ref_id" min="0" max="999999" value="<?=kp_e($refVal)?>" placeholder="Chọn từ ô bên dưới">
+            </label>
+          </div>
+          <div class="point-mailbox-results" data-pmb-results></div>
+        </div>
+        <div class="tp-grid two" data-pmb-equip-opts>
+          <label class="tp-field">
+            <span>Hệ phái trang bị (-1 = theo phái NV nhận)</span>
+            <input class="tp-input" type="number" name="mail_item_class" min="-1" max="5" value="<?=$itemClass?>">
+          </label>
+          <label class="tp-field">
+            <span>Hạn sử dụng trang bị (ngày, 0 = vĩnh viễn)</span>
+            <input class="tp-input" type="number" name="mail_expire_days" min="0" max="3650" value="<?=$expireDays?>">
+          </label>
+        </div>
+        <div class="tp-grid two">
+          <label class="tp-field point-mailbox-check-field" data-pmb-lock-opt>
+            <span>Khóa vật phẩm / ngọc</span>
+            <span class="point-mailbox-checkbox"><input type="checkbox" name="mail_is_locked" value="1" <?=$isLocked?'checked':''?>> Khóa giao dịch khi nhận</span>
+          </label>
+          <label class="tp-field">
+            <span>Hạn giữ thư Hòm thư (ngày, 0 = không hết hạn)</span>
+            <input class="tp-input" type="number" name="mail_box_expire_days" min="0" max="3650" value="<?=$boxDays?>">
+          </label>
+        </div>
+        <details class="point-mailbox-combo" <?=$hasCombo?'open':''?>>
+          <summary>Tùy chọn gửi kèm thêm Xu / Lượng / Combo nhiều món</summary>
+          <div class="point-mailbox-combo-body">
+            <div class="tp-grid three">
+              <label class="tp-field"><span>+ Xu kèm</span><input class="tp-input" type="number" name="mail_attach_xu" min="0" value="<?=$attXu?>"></label>
+              <label class="tp-field"><span>+ Lượng mở</span><input class="tp-input" type="number" name="mail_attach_luong" min="0" value="<?=$attLuong?>"></label>
+              <label class="tp-field"><span>+ Lượng khóa</span><input class="tp-input" type="number" name="mail_attach_luong_lock" min="0" value="<?=$attLuongLock?>"></label>
+            </div>
+            <label class="tp-field">
+              <span>Đính kèm thêm nhiều món (<code>P:id:sl; G:id:sl:khoa01; I:id:phai:khoa01:ngay</code>)</span>
+              <input class="tp-input" type="text" name="mail_extra_attachments" maxlength="1000" value="<?=kp_e($extra)?>" placeholder="VD: P:14:20; G:266:1:1">
+            </label>
+          </div>
+        </details>
+      </div>
+    </div>
+    <?php
 }
 
 if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
@@ -29,38 +124,56 @@ if(($_SERVER['REQUEST_METHOD']??'')==='POST'){
    [$title,$description,$cost,$stock]=kp_admin_points_reward_input();
    $pointCatalog=trim((string)($_POST['point_picker_options']??''))!==''?kp_points_picker_catalog($db):null;
    $display=kp_points_picker_display_input($_POST,$pointCatalog);
+   kp_points_mailbox_ensure_table($db);
+   $mailCatalog=kp_game_reward_catalog($db);
+   $mailPayload=kp_points_mailbox_payload_input($_POST,$mailCatalog);
+   if(!empty($mailPayload['enabled'])) {
+    kp_mailbox_ensure_tables($db);
+    if($display['icon_id']===null && $mailPayload['auto_icon_id']!==null)$display['icon_id']=$mailPayload['auto_icon_id'];
+    if($display['item_id']===null && $mailPayload['auto_item_id']!==null)$display['item_id']=$mailPayload['auto_item_id'];
+   }
    $tier=filter_var($_POST['min_tier']??0,FILTER_VALIDATE_INT);
    if($tier===false||$tier<0||$tier>5)throw new RuntimeException('Hạng đổi quà không hợp lệ.');
    if(!kp_point_reward_display_available($db) && ($display['icon_id']!==null || $display['item_id']!==null || $display['option_lines']!==''))throw new RuntimeException('Cần chạy migration hiển thị quà Point trước khi lưu icon/options.');
    $db->beginTransaction();
    try {
     $st=$db->prepare(kp_points_sql('INSERT INTO kp_points_rewards (title,description,points_cost,stock,delivery_type,is_active) VALUES (?,?,?,?,?,1)'));
-    $st->execute([$title,$description,$cost,$stock,'manual']);
+    $st->execute([$title,$description,$cost,$stock,!empty($mailPayload['enabled'])?'mailbox':'manual']);
     $newRewardId=(int)$db->lastInsertId();
+    kp_points_mailbox_save($db,$newRewardId,$mailPayload);
     if(kp_point_reward_display_available($db))kp_point_reward_display_save($db,$newRewardId,$display);
     kp_points_reward_set_tier($db,$newRewardId,(int)$tier);
     $db->commit();
    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
-   $notice='Đã tạo quà mới.';
+   $notice=!empty($mailPayload['enabled'])?'Đã tạo quà mới (tự động duyệt & gửi về Hòm thư).':'Đã tạo quà mới (duyệt thủ công).';
   }elseif($action==='update_reward'){
    $id=filter_var($_POST['reward_id']??null,FILTER_VALIDATE_INT);if($id===false||$id<1)throw new RuntimeException('Mã quà không hợp lệ.');
    [$title,$description,$cost,$stock]=kp_admin_points_reward_input();
    $pointCatalog=trim((string)($_POST['point_picker_options']??''))!==''?kp_points_picker_catalog($db):null;
    $display=kp_points_picker_display_input($_POST,$pointCatalog);
+   kp_points_mailbox_ensure_table($db);
+   $mailCatalog=kp_game_reward_catalog($db);
+   $mailPayload=kp_points_mailbox_payload_input($_POST,$mailCatalog);
+   if(!empty($mailPayload['enabled'])) {
+    kp_mailbox_ensure_tables($db);
+    if($display['icon_id']===null && $mailPayload['auto_icon_id']!==null)$display['icon_id']=$mailPayload['auto_icon_id'];
+    if($display['item_id']===null && $mailPayload['auto_item_id']!==null)$display['item_id']=$mailPayload['auto_item_id'];
+   }
    $tier=filter_var($_POST['min_tier']??0,FILTER_VALIDATE_INT);
    if($tier===false||$tier<0||$tier>5)throw new RuntimeException('Hạng đổi quà không hợp lệ.');
    if(!kp_point_reward_display_available($db) && ($display['icon_id']!==null || $display['item_id']!==null || $display['option_lines']!==''))throw new RuntimeException('Cần chạy migration hiển thị quà Point trước khi lưu icon/options.');
    $db->beginTransaction();
    try {
-    $st=$db->prepare(kp_points_sql('UPDATE kp_points_rewards SET title=?,description=?,points_cost=?,stock=? WHERE id=?'));
-    $st->execute([$title,$description,$cost,$stock,$id]);
+    $st=$db->prepare(kp_points_sql('UPDATE kp_points_rewards SET title=?,description=?,points_cost=?,stock=?,delivery_type=? WHERE id=?'));
+    $st->execute([$title,$description,$cost,$stock,!empty($mailPayload['enabled'])?'mailbox':'manual',$id]);
     $check=$db->prepare(kp_points_sql('SELECT id FROM kp_points_rewards WHERE id=?'));$check->execute([$id]);
     if(!$check->fetchColumn())throw new RuntimeException('Không tìm thấy quà.');
+    kp_points_mailbox_save($db,(int)$id,$mailPayload);
     if(kp_point_reward_display_available($db))kp_point_reward_display_save($db,(int)$id,$display);
     kp_points_reward_set_tier($db,(int)$id,(int)$tier);
     $db->commit();
    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
-   $notice='Đã cập nhật quà #'.$id.'.';
+   $notice=!empty($mailPayload['enabled'])?'Đã cập nhật quà #'.$id.' (tự động duyệt · gửi Hòm thư).':'Đã cập nhật quà #'.$id.' (duyệt thủ công).';
    }elseif($action==='delete_reward'){
     $id=filter_var($_POST['reward_id']??null,FILTER_VALIDATE_INT);
     if(!is_int($id)||$id<1)throw new RuntimeException('Mã quà không hợp lệ.');
@@ -110,7 +223,9 @@ try{
  $redemptionControlReady=kp_points_redemption_control_ready($db);
  $redemptionEnabled=kp_points_redemption_enabled($db);
  if($ready){
-  $rewards=$db->query(kp_points_sql('SELECT id,title,description,points_cost,stock,is_active FROM kp_points_rewards ORDER BY id DESC LIMIT 70'))->fetchAll(PDO::FETCH_ASSOC);
+  kp_points_mailbox_ensure_table($db);
+  $gameCatalog=kp_game_reward_catalog($db);
+  $rewards=$db->query(kp_points_sql('SELECT id,title,description,points_cost,stock,delivery_type,is_active FROM kp_points_rewards ORDER BY id DESC LIMIT 70'))->fetchAll(PDO::FETCH_ASSOC);
   $rewardVisualReady=kp_point_reward_display_available($db);
   $workflowEnabled=kp_points_workflow_enabled($db);
   if($rewards){
@@ -120,6 +235,7 @@ try{
    foreach($stUsed->fetchAll(PDO::FETCH_COLUMN) as $usedId)$rewardUsed[(int)$usedId]=true;
   }
   $rewardDisplays=kp_point_reward_display_all($db,$rewards);
+  $mailPayloads=kp_points_mailbox_all($db,$rewards,$gameCatalog);
   $tiersReady=kp_points_tier_enabled($db);
   $tierRequired=kp_points_reward_required_tiers($db,$rewards);
   $redemptions=$db->query(kp_points_sql('SELECT r.id,r.user_id,r.reward_title,r.points_cost,r.status,r.admin_note,r.created_at,u.username FROM kp_points_redemptions r LEFT JOIN team_user u ON u.id=r.user_id ORDER BY (r.status="pending") DESC,r.id DESC LIMIT 120'))->fetchAll(PDO::FETCH_ASSOC);
@@ -137,7 +253,7 @@ if($ready) {
   $pointPickerError='Catalog data_item/data_attribute chưa sẵn sàng. Có thể nhập icon và mô tả thủ công.';}
 }
 $pending=0;$unread=0;foreach($redemptions as $x)if($x['status']==='pending')$pending++;foreach($adminNotices as $x)if(!(int)$x['is_read'])$unread++;
-$statusLabels=['pending'=>'Chờ duyệt','approved'=>'Đã duyệt · chờ phát','delivering'=>'Đang phát quà','fulfilled'=>'Đã giao quà','rejected'=>'Đã từ chối'];
+$statusLabels=['pending'=>'Chờ duyệt','approved'=>'Đã duyệt · chờ phát','delivering'=>'Đang phát quà','fulfilled'=>'Đã duyệt · Gửi Hòm thư','rejected'=>'Đã từ chối'];
 $nextDeliveryAction=static function(string $state,bool $workflow): array {
  if(!$workflow)return $state==='pending'?['fulfilled'=>'Đã phát quà','rejected'=>'Từ chối + hoàn Point']:[];
  return ['pending'=>['approved'=>'Duyệt đơn','rejected'=>'Từ chối + hoàn Point'],
@@ -188,8 +304,8 @@ kp_topup_page_start('Quản lý Point','points',(string)$admin['username'],true)
 </div></section>
 
 <section class="tp-section" id="point-admin-rewards"><div class="tp-panel"><span class="tp-eyebrow">CRUD QUÀ TẶNG</span><h2>Tạo quà mới</h2><div class="point-tier-admin-strip" aria-label="Huy hiệu K của các hạng thành viên">
-<?php foreach(kp_points_tiers() as $tier):?><div class="point-tier-admin-chip"><img src="<?=kp_e($tier['image'])?>" width="56" height="56" alt="Huy hiệu K <?=kp_e($tier['name'])?>" loading="lazy"><span><?=kp_e($tier['name'])?><small>từ <?=number_format((int)$tier['threshold'],0,',','.')?> Point</small></span></div><?php endforeach;?></div><?php if(!$rewardVisualReady):?><p class="tp-alert warning">Cần chạy <code>database/points_stage1_reward_display.sql</code> trên database để bật ảnh và option.</p><?php endif;?><form method="post" class="tp-form tp-reward-create"><input type="hidden" name="csrf" value="<?=kp_e($csrf)?>"><input type="hidden" name="action" value="create_reward"><label class="tp-field"><span>Tên quà</span><input class="tp-input" name="title" maxlength="120" required></label><label class="tp-field"><span>Mô tả</span><textarea class="tp-textarea" name="description" maxlength="1500"></textarea></label><label class="tp-field"><span>Giá Point</span><input class="tp-input" type="number" name="cost" min="1" max="100000000" required></label><label class="tp-field"><span>Kho (trống = không giới hạn)</span><input class="tp-input" type="number" name="stock" min="0" max="100000000"></label><div class="point-reward-editor" data-point-editor><p class="tp-muted">Chọn vật phẩm, icon và option trực quan từ catalog game. Chỉ dùng để hiển thị; Admin vẫn phải phát quà thủ công.</p><button type="button" class="tp-button-secondary point-picker-open" data-point-open>Chọn vật phẩm / icon / options</button><input type="hidden" name="point_picker_options" value="" data-point-options><input type="hidden" name="item_source" value="data_item"><div class="point-picker-selection" data-point-selection aria-live="polite"></div><label class="tp-field"><span>Icon game (ID trong res/icon)</span><input class="tp-input" name="icon_id" type="number" min="0" max="999999" placeholder="Ví dụ 123"></label><label class="tp-field"><span>ID vật phẩm (để đối chiếu, KHÔNG tự phát)</span><input class="tp-input" name="item_id" type="number" min="0" max="999999"></label><label class="tp-field"><span>Chỉ số / option (mỗi dòng một chỉ số)</span><textarea class="tp-textarea" name="option_lines" maxlength="1500" placeholder="Sát thương +120&#10;HP +500"></textarea></label></div><label class="tp-field"><span>Hạng tối thiểu để đổi</span><select class="tp-input" name="min_tier"><?php foreach(kp_points_tiers() as $t):?><option value="<?=(int)$t['id']?>"><?=kp_e($t['name'])?> · từ <?=number_format($t['threshold'],0,',','.')?> Point</option><?php endforeach;?></select></label><button class="tp-button" type="submit">Tạo quà ↗</button></form>
-<h2 class="tp-mt-17">Danh mục quà</h2><?php if(!$tiersReady):?><p class="tp-muted">Chạy <code>database/points_stage6_tiers.sql</code> để mở giới hạn quà theo hạng thành viên.</p><?php endif;?><?php if(!$rewards):?><p class="tp-muted">Chưa đăng quà nào.</p><?php else:?><div class="tp-reward-admin-grid"><?php foreach($rewards as $x):?><article class="tp-card<?=!(int)$x['is_active']?' is-disabled':''?>"><?php if($img=kp_point_reward_icon($rewardDisplays[(int)$x['id']]??[])):?><div class="point-reward-icon"><img src="<?=kp_e($img)?>" alt="" loading="lazy"></div><?php endif;?><form method="post" class="tp-form"><input type="hidden" name="csrf" value="<?=kp_e($csrf)?>"><input type="hidden" name="action" value="update_reward"><input type="hidden" name="reward_id" value="<?=(int)$x['id']?>"><label class="tp-field"><span>Tên quà #<?=(int)$x['id']?></span><input class="tp-input" name="title" maxlength="120" value="<?=kp_e($x['title'])?>" required></label><label class="tp-field"><span>Mô tả</span><textarea class="tp-textarea" name="description" maxlength="1500"><?=kp_e($x['description']??'')?></textarea></label><div class="point-reward-editor" data-point-editor><button type="button" class="tp-button-secondary point-picker-open" data-point-open>Chọn lại item / icon / option</button><input type="hidden" name="point_picker_options" value="" data-point-options><input type="hidden" name="item_source" value="<?=kp_e($rewardDisplays[(int)$x['id']]['item_source']??'data_item')?>"><div class="point-picker-selection" data-point-selection aria-live="polite"></div><div class="tp-grid two"><label class="tp-field"><span>Icon game</span><input class="tp-input" type="number" name="icon_id" min="0" max="999999" value="<?=kp_e($rewardDisplays[(int)$x['id']]['icon_id']??'')?>"></label><label class="tp-field"><span>ID vật phẩm đối chiếu</span><input class="tp-input" type="number" name="item_id" min="0" max="999999" value="<?=kp_e($rewardDisplays[(int)$x['id']]['item_id']??'')?>"></label><label class="tp-field"><span>Option quà (mỗi dòng)</span><textarea class="tp-textarea" name="option_lines" maxlength="1500"><?=kp_e($rewardDisplays[(int)$x['id']]['option_lines']??'')?></textarea></label><label class="tp-field"><span>Giá Point</span><input class="tp-input" type="number" name="cost" min="1" max="100000000" value="<?=(int)$x['points_cost']?>" required></label><label class="tp-field"><span>Kho</span><input class="tp-input" type="number" name="stock" min="0" max="100000000" value="<?=$x['stock']===null?'':(int)$x['stock']?>" placeholder="∞"></label></div></div><label class="tp-field"><span>Hạng tối thiểu</span><select class="tp-input" name="min_tier"><?php foreach(kp_points_tiers() as $t):?><option value="<?=(int)$t['id']?>" <?=((int)($tierRequired[(int)$x['id']]??0)===(int)$t['id'])?'selected':''?>><?=kp_e($t['name'])?></option><?php endforeach;?></select></label><button class="tp-button-secondary tp-btn--small" type="submit">Lưu chỉnh sửa</button></form><div class="point-reward-admin-actions">
+<?php foreach(kp_points_tiers() as $tier):?><div class="point-tier-admin-chip"><img src="<?=kp_e($tier['image'])?>" width="56" height="56" alt="Huy hiệu K <?=kp_e($tier['name'])?>" loading="lazy"><span><?=kp_e($tier['name'])?><small>từ <?=number_format((int)$tier['threshold'],0,',','.')?> Point</small></span></div><?php endforeach;?></div><?php if(!$rewardVisualReady):?><p class="tp-alert warning">Cần chạy <code>database/points_stage1_reward_display.sql</code> trên database để bật ảnh và option.</p><?php endif;?><form method="post" class="tp-form tp-reward-create"><input type="hidden" name="csrf" value="<?=kp_e($csrf)?>"><input type="hidden" name="action" value="create_reward"><label class="tp-field"><span>Tên quà</span><input class="tp-input" name="title" maxlength="120" required></label><label class="tp-field"><span>Mô tả</span><textarea class="tp-textarea" name="description" maxlength="1500"></textarea></label><label class="tp-field"><span>Giá Point</span><input class="tp-input" type="number" name="cost" min="1" max="100000000" required></label><label class="tp-field"><span>Kho (trống = không giới hạn)</span><input class="tp-input" type="number" name="stock" min="0" max="100000000"></label><?php kp_admin_render_mailbox_editor(null,true); ?><div class="point-reward-editor" data-point-editor><p class="tp-muted">Tùy chọn ảnh &amp; dòng mô tả chỉ số hiển thị trên cửa hàng Point (tự đồng bộ khi chọn Trang bị phía trên nếu để trống).</p><button type="button" class="tp-button-secondary point-picker-open" data-point-open>Chọn vật phẩm / icon / options</button><input type="hidden" name="point_picker_options" value="" data-point-options><input type="hidden" name="item_source" value="data_item"><div class="point-picker-selection" data-point-selection aria-live="polite"></div><label class="tp-field"><span>Icon game (ID trong res/icon)</span><input class="tp-input" name="icon_id" type="number" min="0" max="999999" placeholder="Ví dụ 123"></label><label class="tp-field"><span>ID vật phẩm hiển thị</span><input class="tp-input" name="item_id" type="number" min="0" max="999999"></label><label class="tp-field"><span>Chỉ số / option hiển thị (mỗi dòng một chỉ số)</span><textarea class="tp-textarea" name="option_lines" maxlength="1500" placeholder="Sát thương +120&#10;HP +500"></textarea></label></div><label class="tp-field"><span>Hạng tối thiểu để đổi</span><select class="tp-input" name="min_tier"><?php foreach(kp_points_tiers() as $t):?><option value="<?=(int)$t['id']?>"><?=kp_e($t['name'])?> · từ <?=number_format($t['threshold'],0,',','.')?> Point</option><?php endforeach;?></select></label><button class="tp-button" type="submit">Tạo quà ↗</button></form>
+<h2 class="tp-mt-17">Danh mục quà</h2><?php if(!$tiersReady):?><p class="tp-muted">Chạy <code>database/points_stage6_tiers.sql</code> để mở giới hạn quà theo hạng thành viên.</p><?php endif;?><?php if(!$rewards):?><p class="tp-muted">Chưa đăng quà nào.</p><?php else:?><div class="tp-reward-admin-grid"><?php foreach($rewards as $x):$ridItem=(int)$x['id'];$curMailPayload=$mailPayloads[$ridItem]??null;$isAutoMail=!empty($curMailPayload)&&!empty($curMailPayload['enabled']);$resolvedImg=kp_points_reward_resolved_icon($rewardDisplays[$ridItem]??[],$curMailPayload,$gameCatalog);?><article class="tp-card<?=!(int)$x['is_active']?' is-disabled':''?>"><?php if($resolvedImg!==''):?><div class="point-reward-icon"><img src="<?=kp_e($resolvedImg)?>" alt="" loading="lazy"></div><?php endif;?><div class="point-reward-mode-row"><span class="tp-pill <?=$isAutoMail?'applied':'pending'?>"><?=$isAutoMail?'⚡ Tự động duyệt · Hòm thư':'✋ Duyệt thủ công'?></span><?php if($isAutoMail&&!empty($curMailPayload['attachments'])):foreach($curMailPayload['attachments'] as $att):?><span class="point-mailbox-att-chip"><?=kp_e($att['label'])?></span><?php endforeach;endif;?></div><form method="post" class="tp-form"><input type="hidden" name="csrf" value="<?=kp_e($csrf)?>"><input type="hidden" name="action" value="update_reward"><input type="hidden" name="reward_id" value="<?=$ridItem?>"><label class="tp-field"><span>Tên quà #<?=$ridItem?></span><input class="tp-input" name="title" maxlength="120" value="<?=kp_e($x['title'])?>" required></label><label class="tp-field"><span>Mô tả</span><textarea class="tp-textarea" name="description" maxlength="1500"><?=kp_e($x['description']??'')?></textarea></label><?php kp_admin_render_mailbox_editor($curMailPayload,false); ?><div class="point-reward-editor" data-point-editor><button type="button" class="tp-button-secondary point-picker-open" data-point-open>Chọn lại item / icon / option</button><input type="hidden" name="point_picker_options" value="" data-point-options><input type="hidden" name="item_source" value="<?=kp_e($rewardDisplays[$ridItem]['item_source']??'data_item')?>"><div class="point-picker-selection" data-point-selection aria-live="polite"></div><div class="tp-grid two"><label class="tp-field"><span>Icon game</span><input class="tp-input" type="number" name="icon_id" min="0" max="999999" value="<?=kp_e($rewardDisplays[$ridItem]['icon_id']??'')?>"></label><label class="tp-field"><span>ID vật phẩm hiển thị</span><input class="tp-input" type="number" name="item_id" min="0" max="999999" value="<?=kp_e($rewardDisplays[$ridItem]['item_id']??'')?>"></label><label class="tp-field"><span>Option quà (mỗi dòng)</span><textarea class="tp-textarea" name="option_lines" maxlength="1500"><?=kp_e($rewardDisplays[$ridItem]['option_lines']??'')?></textarea></label><label class="tp-field"><span>Giá Point</span><input class="tp-input" type="number" name="cost" min="1" max="100000000" value="<?=(int)$x['points_cost']?>" required></label><label class="tp-field"><span>Kho</span><input class="tp-input" type="number" name="stock" min="0" max="100000000" value="<?=$x['stock']===null?'':(int)$x['stock']?>" placeholder="∞"></label></div></div><label class="tp-field"><span>Hạng tối thiểu</span><select class="tp-input" name="min_tier"><?php foreach(kp_points_tiers() as $t):?><option value="<?=(int)$t['id']?>" <?=((int)($tierRequired[$ridItem]??0)===(int)$t['id'])?'selected':''?>><?=kp_e($t['name'])?></option><?php endforeach;?></select></label><button class="tp-button-secondary tp-btn--small" type="submit">Lưu chỉnh sửa</button></form><div class="point-reward-admin-actions">
 <form method="post"><input type="hidden" name="csrf" value="<?=kp_e($csrf)?>"><input type="hidden" name="action" value="toggle_reward"><input type="hidden" name="reward_id" value="<?=(int)$x['id']?>"><input type="hidden" name="state" value="<?=(int)$x['is_active']?0:1?>"><button class="tp-button-secondary tp-btn--small" type="submit"><?=(int)$x['is_active']?'Ẩn quà':'Mở lại quà'?></button></form>
 <?php if(!isset($rewardUsed[(int)$x['id']])):?>
 <details class="point-reward-delete-confirm">
@@ -297,4 +413,13 @@ $json=json_encode($pointPickerCatalog,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLAS
 </dialog>
 <script src="/assets/js/points-reward-picker.js?v=<?= (int)@filemtime(KP_ROOT.'/assets/js/points-reward-picker.js') ?>" defer></script>
 <?php endif;?>
+<?php
+$mailboxCatalogPayload=json_encode([
+    'potions'=>array_values($gameCatalog['potions']??[]),
+    'gems'=>array_values($gameCatalog['gems']??[]),
+    'items'=>array_values($gameCatalog['items']??[]),
+],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
+?>
+<script type="application/json" id="point-mailbox-catalog"><?=is_string($mailboxCatalogPayload)?$mailboxCatalogPayload:'{}'?></script>
+<script src="/assets/js/points-mailbox-picker.js?v=<?= (int)@filemtime(KP_ROOT.'/assets/js/points-mailbox-picker.js') ?>" defer></script>
 <?php kp_topup_page_end(); ?>

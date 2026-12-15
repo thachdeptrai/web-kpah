@@ -275,7 +275,7 @@ body.tp-page:not(.tp-admin) :is(a,button,input,select,textarea):focus-visible{
 .tp-page:not(.tp-admin) .tp-pill{
  border-color:#dde7f7;background:#f4f7ff;color:#4b6490
 }
-.tp-page:not(.tp-admin) .tp-pill:is(.applied,.queued,.wallet_credited,.completed){
+.tp-page:not(.tp-admin) .tp-pill:is(.applied,.queued,.wallet_credited,.completed,.fulfilled){
  background:#e6f9ef;color:#117d5a;border-color:#baead3
 }
 .tp-page:not(.tp-admin) .tp-pill:is(.failed,.needs_review,.crediting){
@@ -453,6 +453,28 @@ body.tp-page:not(.tp-admin) .tp-bank-history-table td :is(a,small){
 .tp-page:not(.tp-admin) .point-reward-options summary{cursor:pointer;color:#576db1;font-size:12px;font-weight:750}
 .tp-page:not(.tp-admin) .point-reward-options ul{margin:8px 0 0;padding-left:17px;color:#425879;font-size:11px;line-height:1.8}
 .tp-page:not(.tp-admin) .point-reward-card .point-redeem-form{margin-top:auto}
+.tp-page:not(.tp-admin) .point-reward-delivery-pill{
+ display:inline-flex;align-items:center;padding:3px 9px;margin-bottom:4px;border-radius:999px;
+ font-size:10px;font-weight:800;letter-spacing:.02em
+}
+.tp-page:not(.tp-admin) .point-reward-delivery-pill.is-auto{
+ background:#e6f9ef;color:#0f7351;border:1px solid #9fdcc0
+}
+.tp-page:not(.tp-admin) .point-reward-delivery-pill.is-manual{
+ background:#f4f7ff;color:#586e96;border:1px solid #d6e2f5
+}
+.tp-page:not(.tp-admin) .point-reward-mail-chips{
+ display:flex;flex-wrap:wrap;gap:6px
+}
+.tp-page:not(.tp-admin) .point-reward-mail-chip{
+ display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:8px;
+ background:#f1f7ff;border:1px solid #cfe0f6;color:#274a7e;font-size:11px;font-weight:750
+}
+.tp-page:not(.tp-admin) .point-reward-mail-chip small{color:#667f9e;font-weight:600}
+.tp-page:not(.tp-admin) .point-notice-mailbox-link,
+.tp-page:not(.tp-admin) .point-table-mail-link{
+ display:inline-block;margin-left:8px;font-weight:800;color:#11649c;text-decoration:underline;text-underline-offset:3px
+}
 @media(max-width:540px){.tp-page:not(.tp-admin) .point-reward-preview img,.tp-page:not(.tp-admin) .point-reward-placeholder{width:56px;height:56px}}
 
 /* Global maintenance status for new Point redemptions; histories remain readable. */

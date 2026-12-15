@@ -51,7 +51,7 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
                 $_SESSION['kp_admin_mail_nonce'] = bin2hex(random_bytes(16));
 
                 $scope = (string) ($_POST['send_scope'] ?? 'single');
-                $mailType = filter_var($_POST['mail_type'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 5]]);
+                $mailType = filter_var($_POST['mail_type'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 6]]);
                 if ($mailType === false) $mailType = KP_MAIL_TYPE_ADMIN;
                 $senderName = trim((string) ($_POST['sender_name'] ?? 'Admin'));
                 $title = trim((string) ($_POST['title'] ?? ''));
@@ -179,6 +179,7 @@ $pickerPayload = [
                             <option value="4">Sự kiện</option>
                             <option value="2">Giftcode</option>
                             <option value="3">Vòng quay</option>
+                            <option value="6">Đổi Point</option>
                             <option value="5">Toàn Server</option>
                         </select>
                     </div>
