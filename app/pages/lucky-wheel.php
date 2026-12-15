@@ -239,7 +239,7 @@ if ($isLoggedIn) {
                     </button>
                 </div>
                 <div class="mw-demo-dock" aria-label="Chế độ chơi thử miễn phí">
-                    <span class="mw-demo-label">CHƠI THỬ CHO VUI · ĐÚNG TỈ LỆ ADMIN · KHÔNG TỐN POINT &amp; KHÔNG NHẬN QUÀ</span>
+                    <span class="mw-demo-label">CHƠI THỬ GIẢI TRÍ · XEM HIỆU ỨNG NỔ HŨ · KHÔNG TỐN POINT &amp; KHÔNG NHẬN QUÀ</span>
                     <div class="mw-demo-actions">
                         <button type="button" class="mw-demo-btn" data-demo-trigger="1">
                             <span>Chơi thử ×1</span>

@@ -458,24 +458,76 @@
   }
 
   /**
-   * Simulates a single demo roll purely on the client using the EXACT Admin-configured
-   * `microUnits` and `missUnits` from `kp_wheel_compute_odds`. Never calls any API or saves data.
+   * Builds client-only boosted showcase weights for Demo mode (Gold & Red boosted so players
+   * enjoy previewing Jackpot animations & audio). Never affects server-side real spins.
    */
-  function rollOneDemoOutcome(batchIndex) {
-    var missUnits = typeof state.missUnits === 'number'
+  function buildDemoOddsTable() {
+    var goldIndices = [];
+    var redIndices = [];
+    var rawUnits = [];
+    for (var i = 0; i < prizes.length; i++) {
+      var p = prizes[i];
+      var base = typeof p.microUnits === 'number'
+        ? Math.max(0, Math.round(p.microUnits))
+        : (p.inStock === false ? 0 : Math.max(0, Math.round((p.percent || 0) * 10000)));
+      rawUnits.push(base);
+      if (base > 0) {
+        if (p.rarity === 'gold') goldIndices.push(i);
+        else if (p.rarity === 'red') redIndices.push(i);
+      }
+    }
+
+    var demoUnits = rawUnits.slice();
+    if (goldIndices.length > 0) {
+      var goldBaseSum = 0;
+      goldIndices.forEach(function (idx) { goldBaseSum += rawUnits[idx]; });
+      var goldTarget = Math.min(180000, Math.max(100000, goldBaseSum * 6));
+      var gEach = Math.floor(goldTarget / goldIndices.length);
+      goldIndices.forEach(function (idx) { demoUnits[idx] = gEach; });
+    }
+    if (redIndices.length > 0) {
+      var redBaseSum = 0;
+      redIndices.forEach(function (idx) { redBaseSum += rawUnits[idx]; });
+      var redTarget = Math.min(120000, Math.max(60000, redBaseSum * 8));
+      var rEach = Math.floor(redTarget / redIndices.length);
+      redIndices.forEach(function (idx) { demoUnits[idx] = rEach; });
+    }
+
+    var sumPrize = 0;
+    for (var j = 0; j < demoUnits.length; j++) sumPrize += demoUnits[j];
+    var realMiss = typeof state.missUnits === 'number'
       ? Math.max(0, Math.min(1000000, Math.round(state.missUnits)))
       : Math.max(0, Math.min(1000000, Math.round((state.missPercent || 80) * 10000)));
+    var maxWinPool = realMiss === 0 ? 1000000 : 750000;
+    if (sumPrize > maxWinPool && sumPrize > 0) {
+      var scale = maxWinPool / sumPrize;
+      sumPrize = 0;
+      for (var k = 0; k < demoUnits.length; k++) {
+        demoUnits[k] = Math.floor(demoUnits[k] * scale);
+        sumPrize += demoUnits[k];
+      }
+    }
+    return {
+      missUnits: Math.max(0, 1000000 - sumPrize),
+      prizeUnits: demoUnits
+    };
+  }
+
+  /**
+   * Simulates a single demo roll purely on the client using boosted showcase Gold/Red odds.
+   * Never calls any API, never touches Points, never saves DB records, never sends mail.
+   */
+  function rollOneDemoOutcome(batchIndex) {
+    var table = buildDemoOddsTable();
     var roll = randomInt1To1M();
-    if (roll > missUnits) {
-      var cursor = missUnits;
+    if (roll > table.missUnits) {
+      var cursor = table.missUnits;
       for (var i = 0; i < prizes.length; i++) {
-        var p = prizes[i];
-        var units = typeof p.microUnits === 'number'
-          ? Math.max(0, Math.round(p.microUnits))
-          : (p.inStock === false ? 0 : Math.max(0, Math.round((p.percent || 0) * 10000)));
+        var units = table.prizeUnits[i] || 0;
         if (units <= 0) continue;
         cursor += units;
         if (roll <= cursor) {
+          var p = prizes[i];
           return {
             index: batchIndex,
             is_win: true,
@@ -883,7 +935,7 @@
     });
 
     if (isDemo) {
-      note.textContent = 'Đây là lượt CHƠI THỬ miễn phí theo đúng danh sách & tỉ lệ Admin cài đặt — không tốn Point, không lưu dữ liệu và không nhận vật phẩm vào Hòm thư.';
+      note.textContent = 'Đây là lượt CHƠI THỬ giải trí xem hiệu ứng nổ hũ (tỉ lệ mô phỏng vui, khác tỉ lệ quay thật công khai ở mục Tỉ lệ %) — không tốn Point, không lưu dữ liệu và không nhận vật phẩm vào Hòm thư.';
     } else {
       note.textContent = winCount > 0
         ? ('Quà đã được gửi vào Hòm thư của nhân vật ' + charName + '. Vào game → Bản thân → Khác → Hòm thư (hoặc chat /thu) để nhận vào túi!')
