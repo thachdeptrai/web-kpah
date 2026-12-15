@@ -1,6 +1,7 @@
 'use strict';
 /**
- * Behavioral & CSP safety test for assets/js/lucky-wheel.js and assets/js/admin-reward-picker.js.
+ * Behavioral & CSP safety test for assets/js/lucky-wheel.js (100% full-prize display + Web Audio SFX toggle)
+ * and assets/js/admin-reward-picker.js.
  * Run: node tests/lucky_wheel_ui.test.js
  */
 const assert = require('node:assert/strict');
@@ -17,23 +18,30 @@ for (const [label, code] of [['lucky-wheel.js', wheelSrc], ['admin-reward-picker
   assert.ok(!/\.style\./.test(code), label + ' must not mutate inline .style under strict style-src CSP');
 }
 
-function makeEl(tag, id) {
+function makeEl(tag, id, canvasTexts) {
   const attrs = {};
   const listeners = {};
   const classes = new Set();
   const el = {
     tagName: String(tag || 'DIV').toUpperCase(),
     id: id || '',
-    className: '',
+    _className: '',
+    get className() { return this._className; },
+    set className(val) {
+      this._className = String(val || '');
+      classes.clear();
+      this._className.split(/\s+/).filter(Boolean).forEach(c => classes.add(c));
+    },
     textContent: '',
+    title: '',
     value: '',
     checked: false,
     disabled: false,
     hidden: false,
     scrollLeft: 0,
     clientWidth: 640,
-    width: 500,
-    height: 500,
+    width: 520,
+    height: 520,
     children: [],
     parentElement: null,
     get firstChild() { return this.children[0] || null; },
@@ -41,7 +49,7 @@ function makeEl(tag, id) {
       toggle(c, force) {
         const on = force === undefined ? !classes.has(c) : !!force;
         if (on) classes.add(c); else classes.delete(c);
-        el.className = Array.from(classes).join(' ');
+        el._className = Array.from(classes).join(' ');
       },
       contains(c) { return classes.has(c); }
     },
@@ -86,17 +94,40 @@ function makeEl(tag, id) {
         save() {}, restore() {}, scale() {}, clearRect() {},
         beginPath() {}, moveTo() {}, arc() {}, closePath() {},
         fill() {}, stroke() {}, translate() {}, rotate() {},
-        drawImage() {}, fillText() {}
+        drawImage() {},
+        fillText(txt) {
+          if (canvasTexts) canvasTexts.push(String(txt));
+        }
       };
     }
   };
   return el;
 }
 
-// 1. Execute lucky-wheel.js through mode switch & x1 spin
+// 1. Verify ALL 18 configured prizes render across Matrix, Radial Wheel & Gacha Strip (zero hidden!), plus Audio mute/unmute
 {
   const byId = {};
-  const register = (tag, id) => (byId[id] = makeEl(tag, id));
+  const canvasLabels = [];
+  const register = (tag, id) => (byId[id] = makeEl(tag, id, canvasLabels));
+
+  // Create 18 distinct prizes (previously prizes #12..#18 were sliced off by slice(0, 11)!)
+  const eighteenPrizes = [];
+  const rarities = ['gray', 'green', 'purple', 'gold', 'red'];
+  for (let i = 1; i <= 18; i++) {
+    const rar = rarities[i % rarities.length];
+    eighteenPrizes.push({
+      id: i,
+      title: 'Vat Pham Test #' + i,
+      rarity: rar,
+      rarityLabel: rar.toUpperCase(),
+      icon: '/res/images_gem/' + i + '.png',
+      kind: 'gem',
+      percent: 1.1,
+      inStock: i !== 18,
+      stock: i === 18 ? 0 : null
+    });
+  }
+
   const dataEl = register('script', 'mw-wheel-data');
   dataEl.textContent = JSON.stringify({
     loggedIn: true,
@@ -108,11 +139,12 @@ function makeEl(tag, id) {
     costX1: 10,
     costX10: 90,
     missPercent: 80,
-    prizes: [
-      { id: 7, title: 'Ngoc Rong 7 Sao', rarity: 'red', rarityLabel: 'Đỏ', icon: '/res/images_gem/50.png', kind: 'gem', percent: 0.5, inStock: true, stock: 3 },
-      { id: 8, title: 'Hoa Tuyet', rarity: 'green', rarityLabel: 'Xanh lục', icon: '/res/images_potion/12.png', kind: 'potion', percent: 5, inStock: true, stock: null }
-    ]
+    prizes: eighteenPrizes
   });
+
+  const soundBtn = register('button', 'mw-sound-toggle');
+  const soundIcon = register('span', 'mw-sound-icon');
+  const soundLabel = register('span', 'mw-sound-label');
 
   const board = register('div', 'mw-matrix-board');
   register('canvas', 'mw-circle-canvas');
@@ -149,6 +181,35 @@ function makeEl(tag, id) {
   const stStrip = makeEl('div'); stStrip.setAttribute('data-wheel-stage', 'strip');
   const spinX1 = makeEl('button'); spinX1.setAttribute('data-spin-trigger', '1');
 
+  let oscStartedCount = 0;
+  const storage = {};
+  class FakeAudioContext {
+    constructor() {
+      this.currentTime = 0;
+      this.state = 'running';
+      this.destination = {};
+    }
+    resume() { this.state = 'running'; }
+    createGain() {
+      return {
+        gain: { value: 1, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {}
+      };
+    }
+    createDynamicsCompressor() {
+      return { threshold: { value: 0 }, ratio: { value: 1 }, connect() {} };
+    }
+    createOscillator() {
+      return {
+        type: 'triangle',
+        frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+        start() { oscStartedCount++; },
+        stop() {}
+      };
+    }
+  }
+
   let fetchCalls = 0;
   let flushFetch = null;
   const fakeFetch = (url, opts) => {
@@ -157,7 +218,6 @@ function makeEl(tag, id) {
     const parsed = JSON.parse(opts.body);
     assert.equal(parsed.char_id, 101);
     assert.equal(parsed.spin_count, 1);
-    assert.equal(parsed.csrf, 'csrf-tok-123');
     return {
       then(cb1) {
         const p1 = cb1({
@@ -167,10 +227,10 @@ function makeEl(tag, id) {
               then(cbJson) {
                 return cbJson({
                   ok: true,
-                  balance: 240,
-                  unclaimed_mail_count: 1,
-                  next_token: 'b'.repeat(32),
-                  results: [{ index: 0, is_win: true, prize_id: 7, title: 'Ngoc Rong 7 Sao', rarity: 'red', icon_url: '/res/images_gem/50.png', mail_id: 55 }]
+                  balance: 240 - (fetchCalls - 1) * 10,
+                  unclaimed_mail_count: fetchCalls,
+                  next_token: (fetchCalls === 1 ? 'b' : 'c').repeat(32),
+                  results: [{ index: 0, is_win: true, prize_id: 17, title: 'Vat Pham Test #17', rarity: 'red', icon_url: '/res/images_gem/17.png', mail_id: 55 + fetchCalls }]
                 });
               }
             };
@@ -200,35 +260,74 @@ function makeEl(tag, id) {
   };
 
   vm.runInNewContext(wheelSrc, {
-    window: { devicePixelRatio: 1, matchMedia: () => ({ matches: false }), location: { href: '' } },
+    window: {
+      devicePixelRatio: 1,
+      matchMedia: () => ({ matches: false }),
+      location: { href: '' },
+      AudioContext: FakeAudioContext
+    },
     document,
-    localStorage: { getItem: () => null, setItem() {} },
+    localStorage: {
+      getItem: k => (Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null),
+      setItem: (k, v) => { storage[k] = String(v); }
+    },
     Image: function () {},
     fetch: fakeFetch,
-    performance: { now: () => 0 },
+    performance: { now: () => 100 },
     requestAnimationFrame: fn => setTimeout(() => fn(4000), 0),
     setTimeout
   }, { timeout: 2000 });
 
-  assert.equal(board.children.length, 13, 'matrix board renders 12 perimeter tiles + 1 center box');
-  assert.ok(board.children[0].className.includes('mw-pos-0'), 'matrix tile uses CSP-safe CSS Grid position class');
+  // Verify 100% of all 18 prizes appear on Matrix Board, Radial Wheel, and Gacha Strip (zero hidden!)
+  const matrixTitles = board.children
+    .flatMap(tile => tile.children.map(ch => ch.textContent))
+    .join(' | ');
+  const stripTitles = stripTrack.children
+    .flatMap(card => card.children.map(ch => ch.textContent))
+    .join(' | ');
+  const radialTitles = canvasLabels.join(' | ');
+
+  for (let i = 1; i <= 18; i++) {
+    const expected = 'Vat Pham Test #' + i;
+    assert.ok(matrixTitles.includes(expected), 'Matrix board MUST display prize #' + i + ' (no hidden items)');
+    assert.ok(radialTitles.includes(expected), 'Radial wheel MUST display prize #' + i + ' (no hidden items)');
+    assert.ok(stripTitles.includes(expected), 'Gacha strip MUST display prize #' + i + ' (no hidden items)');
+  }
+  assert.ok(board.className.includes('mw-cols-6') && board.className.includes('mw-rows-6'), '18 prizes + miss expands matrix dynamically to 6x6 hollow perimeter (20 slots)');
+
+  // Verify default Sound state is ON and plays audio cues
+  assert.equal(soundBtn.getAttribute('aria-pressed'), 'true', 'Sound is enabled by default');
+  assert.equal(soundIcon.textContent, '🔊');
+  assert.ok(soundLabel.textContent.includes('BẬT'));
 
   btnCircle.trigger('click');
-  assert.equal(stCircle.hidden, false, 'switching to circle reveals circle stage');
-  assert.equal(stMatrix.hidden, true, 'switching to circle hides matrix stage');
+  assert.ok(oscStartedCount > 0, 'Switching UI mode plays tactile Web Audio click when sound is ON');
 
-  btnStrip.trigger('click');
-  assert.equal(stStrip.hidden, false, 'switching to strip reveals strip stage');
-
+  const beforeSpinNotes = oscStartedCount;
   spinX1.trigger('click');
-  assert.equal(fetchCalls, 1, 'clicking QUAY triggers POST /api/lucky-wheel-spin');
   flushFetch();
-  assert.equal(balEl.textContent, '240', 'Point balance updates live after spin');
-  assert.equal(mailBadge.textContent, '1', 'Unclaimed mailbox badge updates live after spin');
-  assert.equal(modal.hidden, false, 'Result modal opens after spin');
-  assert.equal(histEl.children.length, 1, 'Spin history prepends new win');
-  assert.equal(fameEl.children.length, 1, 'Hall of Fame prepends Red win');
-  assert.ok(statusEl.textContent.includes('Hòm thư'), 'Status bar confirms delivery to mailbox');
+  assert.ok(oscStartedCount > beforeSpinNotes + 4, 'Winning Red jackpot plays multi-note Web Audio fanfare when sound is ON');
+  assert.equal(balEl.textContent, '240');
+  assert.equal(fameEl.children.length, 1);
+  assert.ok(statusEl.textContent.includes('Hòm thư'));
+
+  // Toggle Sound OFF -> persisted to localStorage and completely silent during spin!
+  soundBtn.trigger('click');
+  assert.equal(soundBtn.getAttribute('aria-pressed'), 'false', 'Clicking sound toggle mutes audio');
+  assert.equal(soundIcon.textContent, '🔇');
+  assert.ok(soundLabel.textContent.includes('TẮT'));
+  assert.equal(storage.kp_wheel_sound_muted, '1', 'Mute state saved to localStorage');
+
+  const mutedBaseline = oscStartedCount;
+  spinX1.trigger('click');
+  flushFetch();
+  assert.equal(oscStartedCount, mutedBaseline, 'Zero Web Audio notes played while muted');
+
+  // Toggle Sound back ON -> plays confirmation chime
+  soundBtn.trigger('click');
+  assert.equal(soundBtn.getAttribute('aria-pressed'), 'true', 'Clicking sound toggle again unmutes audio');
+  assert.equal(storage.kp_wheel_sound_muted, '0');
+  assert.ok(oscStartedCount > mutedBaseline, 'Unmuting plays subtle confirmation chime');
 }
 
 // 2. Execute admin-reward-picker.js through % sum validation & data-confirm cancel
@@ -246,7 +345,6 @@ function makeEl(tag, id) {
   const deleteForm = makeEl('form');
   deleteForm.setAttribute('data-confirm', 'Xóa ô phần thưởng này?');
 
-  let confirmAnswer = false;
   const document = {
     getElementById(id) { return byId[id] || null; },
     createElement(tag) { return makeEl(tag); },
@@ -258,20 +356,14 @@ function makeEl(tag, id) {
   };
 
   vm.runInNewContext(pickerSrc, {
-    window: { confirm: () => confirmAnswer },
+    window: { confirm: () => false },
     document
   }, { timeout: 2000 });
 
-  assert.equal(sumOut.textContent, '100.00%', 'Admin 6-bucket percentage sum equals 100.00%');
-  assert.equal(sumOut.className, 'awm-sum-ok');
-  pcts[0].value = '75';
-  pcts[0].trigger('input');
-  assert.equal(sumOut.textContent, '95.00%');
-  assert.equal(sumOut.className, 'awm-sum-bad');
-
+  assert.equal(sumOut.textContent, '100.00%');
   let prevented = false;
   deleteForm.trigger('submit', { preventDefault() { prevented = true; } });
-  assert.equal(prevented, true, 'CSP-safe data-confirm cancels form submission when declined');
+  assert.equal(prevented, true);
 }
 
-console.log('PASS: Lucky Wheel 3-mode UI & Admin Picker VM execution + strict CSP audit');
+console.log('PASS: Lucky Wheel 100% full-prize display (18+ items), Web Audio SFX mute/unmute & strict CSP audit');

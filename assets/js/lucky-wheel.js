@@ -1,4 +1,4 @@
-/*! KPAH 3-Mode Lucky Wheel Controller (Matrix RPG, Radial Wheel, Gacha Strip) */
+/*! KPAH 3-Mode Lucky Wheel Controller (Full-Prize Matrix RPG, Radial Wheel, Gacha Strip + Web Audio SFX) */
 (function () {
   'use strict';
 
@@ -11,6 +11,9 @@
   } catch (e) {
     return;
   }
+
+  var audio = createWheelAudioController();
+  bindSoundToggle(audio);
 
   var prizes = Array.isArray(state.prizes) ? state.prizes : [];
   if (!prizes.length) {
@@ -30,13 +33,15 @@
   var MISS_SLOT = {
     id: null,
     isMiss: true,
+    inStock: true,
     title: 'Chúc may mắn lần sau',
     rarity: 'miss',
     rarityLabel: 'Trượt',
+    percent: typeof state.missPercent === 'number' ? state.missPercent : 80,
     icon: ''
   };
 
-  var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var currentMode = 'matrix';
   try {
     var savedMode = localStorage.getItem('kp_wheel_ui_mode');
@@ -49,11 +54,13 @@
   var wheelRotationRad = 0;
   var iconCache = {};
 
-  // Build balanced 12-slot deck (used by Matrix 4x4 perimeter and Radial Wheel wedges)
-  var deck = buildBalancedDeck(prizes, 12);
+  // Build full decks that ALWAYS include 100% of configured prizes (never sliced or hidden!)
+  var matrixSpec = buildFullMatrixSpec(prizes);
+  var matrixDeck = matrixSpec.slots;
+  var circleDeck = buildFullWheelDeck(prizes);
 
   // Preload icons for Canvas wheel
-  deck.forEach(function (slot) {
+  prizes.forEach(function (slot) {
     if (slot.icon && !iconCache[slot.icon]) {
       var img = new Image();
       img.onload = function () {
@@ -64,11 +71,11 @@
     }
   });
 
-  // 1. Initialize all 3 UIs
-  var matrixTiles = renderMatrixBoard(deck);
+  // 1. Initialize all 3 UIs with 100% of configured prizes
+  var matrixTiles = renderMatrixBoard(matrixSpec);
   drawRadialWheel();
-  renderInitialStrip(deck);
-  applyMode(currentMode);
+  renderInitialStrip(circleDeck);
+  applyMode(currentMode, false);
 
   // 2. Mode switcher tabs
   var modeBtns = document.querySelectorAll('[data-wheel-mode]');
@@ -76,7 +83,11 @@
     btn.addEventListener('click', function () {
       if (spinning) return;
       var m = btn.getAttribute('data-wheel-mode');
-      if (m) applyMode(m);
+      if (m && m !== currentMode) {
+        audio.unlock();
+        audio.playUiTap();
+        applyMode(m, true);
+      }
     });
   });
 
@@ -84,6 +95,7 @@
   var triggers = document.querySelectorAll('[data-spin-trigger]');
   triggers.forEach(function (btn) {
     btn.addEventListener('click', function () {
+      audio.unlock();
       var cnt = parseInt(btn.getAttribute('data-spin-trigger') || '1', 10) === 10 ? 10 : 1;
       handleSpin(cnt);
     });
@@ -110,36 +122,133 @@
     }
   }
 
-  function buildBalancedDeck(sourcePrizes, targetSize) {
-    var list = sourcePrizes.slice(0, targetSize - 1);
+  /**
+   * Interleaves `missCount` MISS_SLOT entries evenly across ALL `sourcePrizes`
+   * without EVER dropping, slicing, or hiding a single prize.
+   */
+  function interleaveWithMissSlots(sourcePrizes, totalSlots) {
+    var total = Math.max(sourcePrizes.length + 1, totalSlots);
+    var missCount = total - sourcePrizes.length;
     var out = [];
-    var missCount = Math.max(1, targetSize - list.length);
-    var step = Math.max(1, Math.floor(targetSize / missCount));
     var pIdx = 0;
-    for (var i = 0; i < targetSize; i++) {
-      if ((i % step === 0 && missCount > 0) || pIdx >= list.length) {
-        if (missCount > 0) {
-          out.push(MISS_SLOT);
-          missCount--;
-          continue;
-        }
+    var mPlaced = 0;
+    for (var i = 0; i < total; i++) {
+      var shouldMiss = mPlaced < missCount && (
+        pIdx >= sourcePrizes.length ||
+        Math.floor((i * missCount) / total) >= mPlaced && (i === 0 || (i * missCount) >= (mPlaced * total))
+      );
+      if (shouldMiss) {
+        out.push(MISS_SLOT);
+        mPlaced++;
+      } else if (pIdx < sourcePrizes.length) {
+        out.push(sourcePrizes[pIdx++]);
+      } else {
+        out.push(MISS_SLOT);
+        mPlaced++;
       }
-      out.push(list[pIdx++]);
     }
-    while (out.length < targetSize) out.push(MISS_SLOT);
+    // Guarantee every single configured prize was pushed
+    while (pIdx < sourcePrizes.length) {
+      out.push(sourcePrizes[pIdx++]);
+    }
     return out;
   }
 
-  // 4x4 perimeter coordinates in clockwise order (12 slots via CSS Grid classes)
-  function renderMatrixBoard(slots) {
+  /**
+   * Builds the deck for Radial Wheel & Gacha Strip:
+   * Contains 100% of `sourcePrizes` plus 1 MISS_SLOT (or 2 opposite MISS_SLOTs when >= 10 prizes).
+   */
+  function buildFullWheelDeck(sourcePrizes) {
+    var missSlots = sourcePrizes.length >= 10 ? 2 : 1;
+    return interleaveWithMissSlots(sourcePrizes, sourcePrizes.length + missSlots);
+  }
+
+  /**
+   * Builds a dynamic hollow-perimeter RPG Matrix specification that fits 100% of `sourcePrizes`
+   * (3x3 = 8 slots up to 9x9 = 32 slots; 33+ slots automatically switch to full multi-row flow grid).
+   */
+  function buildFullMatrixSpec(sourcePrizes) {
+    var minNeeded = sourcePrizes.length + 1;
+    if (minNeeded > 32) {
+      return {
+        flow: true,
+        cols: 0,
+        rows: 0,
+        coords: [],
+        slots: interleaveWithMissSlots(sourcePrizes, minNeeded)
+      };
+    }
+
+    var targetPerim = Math.max(8, minNeeded % 2 === 0 ? minNeeded : minNeeded + 1);
+    // Perimeter = 2 * (cols + rows) - 4 => cols + rows = (targetPerim + 4) / 2
+    var sumCR = (targetPerim + 4) / 2;
+    var cols = Math.ceil(sumCR / 2);
+    var rows = sumCR - cols;
+    if (cols > 9) { cols = 9; rows = Math.min(9, sumCR - cols); }
+    if (rows < 3) { rows = 3; cols = Math.min(9, sumCR - rows); }
+
+    var coords = [];
+    var c, r;
+    for (c = 1; c <= cols; c++) coords.push([1, c]);
+    for (r = 2; r <= rows - 1; r++) coords.push([r, cols]);
+    for (c = cols; c >= 1; c--) coords.push([rows, c]);
+    for (r = rows - 1; r >= 2; r--) coords.push([r, 1]);
+
+    return {
+      flow: false,
+      cols: cols,
+      rows: rows,
+      coords: coords,
+      slots: interleaveWithMissSlots(sourcePrizes, coords.length)
+    };
+  }
+
+  function formatSlotTooltip(s) {
+    if (s.isMiss) {
+      return s.title + ' (' + formatPct(s.percent) + '%)';
+    }
+    var stockInfo = s.inStock === false ? ' · ĐÃ HẾT QUÀ' : (typeof s.stock === 'number' ? (' · Còn ' + s.stock) : '');
+    return '[' + s.rarityLabel + '] ' + s.title + ' · Tỉ lệ: ' + formatPct(s.percent) + '%' + stockInfo;
+  }
+
+  function formatPct(val) {
+    if (typeof val !== 'number' || isNaN(val)) return '0';
+    return String(Math.round(val * 1000) / 1000).replace('.', ',');
+  }
+
+  function renderMatrixBoard(spec) {
     var board = document.getElementById('mw-matrix-board');
     if (!board) return [];
     while (board.firstChild) board.removeChild(board.firstChild);
+
+    if (spec.flow) {
+      board.className = 'mw-matrix-board mw-matrix-board--flow';
+    } else {
+      board.className = 'mw-matrix-board mw-cols-' + spec.cols + ' mw-rows-' + spec.rows;
+    }
+
+    var center = document.createElement('div');
+    center.className = 'mw-matrix-center';
+    var centerStrong = document.createElement('strong');
+    centerStrong.textContent = 'KHO BÁU KPAH (' + prizes.length + ' PHẦN THƯỞNG)';
+    var centerSmall = document.createElement('small');
+    centerSmall.textContent = '5 Bậc Viền Độ Hiếm · Quà gửi thẳng Hòm Thư';
+    center.appendChild(centerStrong);
+    center.appendChild(centerSmall);
+
+    if (spec.flow) {
+      board.appendChild(center);
+    }
+
     var els = [];
-    for (var i = 0; i < 12; i++) {
-      var s = slots[i % slots.length];
+    var slots = spec.slots;
+    for (var i = 0; i < slots.length; i++) {
+      var s = slots[i];
       var tile = document.createElement('div');
-      tile.className = 'mw-tile mw-pos-' + i + ' mw-r-' + s.rarity;
+      var posCls = spec.flow ? '' : (' mw-gr-' + spec.coords[i][0] + ' mw-gc-' + spec.coords[i][1]);
+      var outCls = (!s.isMiss && s.inStock === false) ? ' is-out' : '';
+      tile.className = 'mw-tile mw-r-' + s.rarity + posCls + outCls;
+      tile.title = formatSlotTooltip(s);
 
       if (!s.isMiss) {
         var badge = document.createElement('span');
@@ -167,19 +276,20 @@
       title.textContent = s.title;
       tile.appendChild(title);
 
+      if (!s.isMiss && s.inStock === false) {
+        var outTag = document.createElement('small');
+        outTag.className = 'mw-tile-stock-out';
+        outTag.textContent = 'Đã hết';
+        tile.appendChild(outTag);
+      }
+
       board.appendChild(tile);
       els.push(tile);
     }
 
-    var center = document.createElement('div');
-    center.className = 'mw-matrix-center';
-    var centerStrong = document.createElement('strong');
-    centerStrong.textContent = 'KHO BÁU KPAH';
-    var centerSmall = document.createElement('small');
-    centerSmall.textContent = '5 Bậc Viền Độ Hiếm · Quà gửi thẳng Hòm Thư';
-    center.appendChild(centerStrong);
-    center.appendChild(centerSmall);
-    board.appendChild(center);
+    if (!spec.flow) {
+      board.appendChild(center);
+    }
     return els;
   }
 
@@ -187,7 +297,7 @@
     var canvas = document.getElementById('mw-circle-canvas');
     if (!canvas || !canvas.getContext) return;
     var dpr = Math.min(2, window.devicePixelRatio || 1);
-    var cssSize = 440;
+    var cssSize = 500;
     if (canvas.width !== cssSize * dpr) {
       canvas.width = cssSize * dpr;
       canvas.height = cssSize * dpr;
@@ -200,13 +310,17 @@
     var cx = cssSize / 2;
     var cy = cssSize / 2;
     var radius = cssSize / 2 - 10;
-    var n = deck.length;
+    var n = circleDeck.length;
     var arc = (Math.PI * 2) / n;
     // Slice 0 centered at top (-PI/2) plus live canvas rotation
     var startOffset = -Math.PI / 2 - arc / 2 + wheelRotationRad;
 
+    var iconPx = n > 24 ? 18 : (n > 16 ? 22 : 26);
+    var fontPx = n > 26 ? 8.5 : (n > 18 ? 9.5 : (n > 13 ? 10.5 : 11.5));
+    var maxChars = n > 24 ? 22 : 25;
+
     for (var i = 0; i < n; i++) {
-      var s = deck[i];
+      var s = circleDeck[i];
       var pal = RARITY_COLOR[s.rarity] || RARITY_COLOR.gray;
       var a0 = startOffset + i * arc;
       var a1 = a0 + arc;
@@ -215,15 +329,15 @@
       ctx.moveTo(cx, cy);
       ctx.arc(cx, cy, radius, a0, a1);
       ctx.closePath();
-      ctx.fillStyle = pal.fill;
+      ctx.fillStyle = (!s.isMiss && s.inStock === false) ? '#172032' : pal.fill;
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = n > 20 ? 1.2 : 1.8;
+      ctx.strokeStyle = 'rgba(255,255,255,0.15)';
       ctx.stroke();
 
       // Outer rarity color band
       ctx.beginPath();
-      ctx.arc(cx, cy, radius - 4, a0 + 0.02, a1 - 0.02);
+      ctx.arc(cx, cy, radius - 4, a0 + 0.012, a1 - 0.012);
       ctx.lineWidth = 7;
       ctx.strokeStyle = pal.stroke;
       ctx.stroke();
@@ -233,24 +347,25 @@
       ctx.translate(cx, cy);
       ctx.rotate(a0 + arc / 2);
 
+      var iconX = radius - 22 - iconPx;
       var cachedImg = s.icon ? iconCache[s.icon] : null;
       if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(cachedImg, radius - 58, -14, 28, 28);
+        ctx.drawImage(cachedImg, iconX, -iconPx / 2, iconPx, iconPx);
       } else {
         ctx.fillStyle = '#fde68a';
-        ctx.font = 'bold 16px sans-serif';
+        ctx.font = 'bold ' + Math.round(iconPx * 0.65) + 'px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(s.isMiss ? '🍀' : '✦', radius - 44, 0);
+        ctx.fillText(s.isMiss ? '🍀' : '✦', iconX + iconPx / 2, 0);
       }
 
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '700 11px "Be Vietnam Pro", sans-serif';
+      ctx.fillStyle = (!s.isMiss && s.inStock === false) ? '#94a3b8' : '#f8fafc';
+      ctx.font = '700 ' + fontPx + 'px "Be Vietnam Pro", sans-serif';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      var shortName = s.title.length > 14 ? s.title.slice(0, 13) + '…' : s.title;
-      ctx.fillText(shortName, radius - 66, 0);
+      var labelText = s.title.length > maxChars ? s.title.slice(0, maxChars - 1) + '…' : s.title;
+      ctx.fillText(labelText, iconX - 7, 0);
       ctx.restore();
     }
     ctx.restore();
@@ -262,14 +377,18 @@
     if (!track) return;
     while (track.firstChild) track.removeChild(track.firstChild);
     if (viewport) viewport.scrollLeft = 0;
-    for (var i = 0; i < 18; i++) {
+    // Always render at least 1 full pass of EVERY configured prize on the strip
+    var count = Math.max(18, slots.length);
+    for (var i = 0; i < count; i++) {
       track.appendChild(createStripCard(slots[i % slots.length]));
     }
   }
 
   function createStripCard(slot) {
     var div = document.createElement('div');
-    div.className = 'mw-strip-card mw-r-' + slot.rarity;
+    var outCls = (!slot.isMiss && slot.inStock === false) ? ' is-out' : '';
+    div.className = 'mw-strip-card mw-r-' + slot.rarity + outCls;
+    div.title = formatSlotTooltip(slot);
     if (slot.icon) {
       var img = document.createElement('img');
       img.src = slot.icon;
@@ -289,18 +408,18 @@
     return div;
   }
 
-  function findDeckIndexForOutcome(outcome) {
+  function findSlotIndexForOutcome(slots, outcome) {
     var candidates = [];
-    for (var i = 0; i < deck.length; i++) {
-      if (!outcome.is_win && deck[i].isMiss) {
+    for (var i = 0; i < slots.length; i++) {
+      if (!outcome.is_win && slots[i].isMiss) {
         candidates.push(i);
-      } else if (outcome.is_win && deck[i].id === outcome.prize_id) {
+      } else if (outcome.is_win && slots[i].id === outcome.prize_id) {
         candidates.push(i);
       }
     }
     if (!candidates.length) {
-      for (var j = 0; j < deck.length; j++) {
-        if (deck[j].rarity === outcome.rarity) candidates.push(j);
+      for (var j = 0; j < slots.length; j++) {
+        if (slots[j].rarity === outcome.rarity) candidates.push(j);
       }
     }
     if (!candidates.length) return 0;
@@ -371,19 +490,21 @@
         var skip = reducedMotion || !!(document.getElementById('mw-skip-anim') && document.getElementById('mw-skip-anim').checked);
 
         if (skip || !featured) {
-          finishSpin(results, charSelect);
+          finishSpin(results, charSelect, featured);
           return;
         }
 
+        audio.playSpinLaunch();
         setStatus('Đang quay... Chúc bạn nổ giải Đỏ!');
-        var targetIdx = findDeckIndexForOutcome(featured);
 
         if (currentMode === 'matrix') {
-          animateMatrix(targetIdx, function () { finishSpin(results, charSelect); });
+          var targetMatrixIdx = findSlotIndexForOutcome(matrixDeck, featured);
+          animateMatrix(targetMatrixIdx, function () { finishSpin(results, charSelect, featured); });
         } else if (currentMode === 'circle') {
-          animateCircle(targetIdx, function () { finishSpin(results, charSelect); });
+          var targetCircleIdx = findSlotIndexForOutcome(circleDeck, featured);
+          animateCircle(targetCircleIdx, function () { finishSpin(results, charSelect, featured); });
         } else {
-          animateStrip(featured, function () { finishSpin(results, charSelect); });
+          animateStrip(featured, function () { finishSpin(results, charSelect, featured); });
         }
       })
       .catch(function () {
@@ -405,20 +526,25 @@
   }
 
   function animateMatrix(targetIdx, done) {
-    if (!matrixTiles.length) { done(); return; }
-    var totalSteps = 24 + targetIdx;
+    var len = matrixTiles.length;
+    if (!len) { done(); return; }
+    var loops = len >= 18 ? 1 : 2;
+    var totalSteps = loops * len + targetIdx;
     var step = 0;
 
     function tick() {
+      var activeIdx = step % len;
       matrixTiles.forEach(function (el, idx) {
-        el.classList.toggle('is-cursor', idx === (step % matrixTiles.length));
+        el.classList.toggle('is-cursor', idx === activeIdx);
       });
+      var progress = totalSteps > 0 ? (step / totalSteps) : 1;
+      audio.playTick(progress);
+
       if (step >= totalSteps) {
         setTimeout(done, 360);
         return;
       }
-      var progress = step / totalSteps;
-      var delay = Math.round(45 + Math.pow(progress, 2.4) * 290);
+      var delay = Math.round(42 + Math.pow(progress, 2.5) * 285);
       step++;
       setTimeout(tick, delay);
     }
@@ -432,24 +558,33 @@
   function animateCircle(targetIdx, done) {
     var canvas = document.getElementById('mw-circle-canvas');
     if (!canvas) { done(); return; }
+    var n = circleDeck.length;
     var twoPi = Math.PI * 2;
-    var sliceRad = twoPi / deck.length;
+    var sliceRad = twoPi / n;
     var targetMod = (twoPi - (targetIdx * sliceRad)) % twoPi;
-    var jitter = (Math.random() - 0.5) * (sliceRad * 0.45);
+    var jitter = (Math.random() - 0.5) * (sliceRad * 0.42);
     var currentMod = ((wheelRotationRad % twoPi) + twoPi) % twoPi;
     var delta = twoPi * 6 + ((targetMod - currentMod + twoPi) % twoPi) + jitter;
     var startRad = wheelRotationRad;
-    var durationMs = 3600;
+    var durationMs = 3650;
     var startTime = performance.now();
+    var lastSliceCount = Math.floor((startRad + sliceRad / 2) / sliceRad);
 
     function frame(now) {
       var t = Math.min(1, Math.max(0, (now - startTime) / durationMs));
       wheelRotationRad = startRad + delta * easeOutQuart(t);
       drawRadialWheel();
+
+      var curSliceCount = Math.floor((wheelRotationRad + sliceRad / 2) / sliceRad);
+      if (curSliceCount !== lastSliceCount) {
+        lastSliceCount = curSliceCount;
+        audio.playTick(t);
+      }
+
       if (t < 1) {
         requestAnimationFrame(frame);
       } else {
-        setTimeout(done, 150);
+        setTimeout(done, 160);
       }
     }
     requestAnimationFrame(frame);
@@ -465,32 +600,47 @@
     var winSlot = featured.is_win ? {
       id: featured.prize_id,
       isMiss: false,
+      inStock: true,
       title: featured.title,
       rarity: featured.rarity,
+      rarityLabel: (RARITY_COLOR[featured.rarity] || RARITY_COLOR.gray).label,
+      percent: 0,
       icon: featured.icon_url || ''
     } : MISS_SLOT;
 
-    var targetIndex = 34;
-    for (var i = 0; i < 44; i++) {
-      var slot = i === targetIndex ? winSlot : deck[Math.floor(Math.random() * deck.length)];
+    // Ensure every single configured prize glides across the strip during the roll
+    var totalCards = Math.max(46, circleDeck.length * 2 + 12);
+    var targetIndex = totalCards - 9;
+    var startOffset = Math.floor(Math.random() * circleDeck.length);
+    for (var i = 0; i < totalCards; i++) {
+      var slot = i === targetIndex ? winSlot : circleDeck[(startOffset + i) % circleDeck.length];
       track.appendChild(createStripCard(slot));
     }
 
-    var cardStride = 126; // 116px + 10px gap
+    var cardStride = 134; // 124px card + 10px gap
     var vpWidth = viewport.clientWidth || 600;
-    var centerX = 12 + targetIndex * cardStride + 58;
+    var centerX = 12 + targetIndex * cardStride + 62;
     var jitter = (Math.random() - 0.5) * 34;
     var targetScroll = Math.max(0, centerX - vpWidth / 2 + jitter);
-    var durationMs = 3500;
+    var durationMs = 3550;
     var startTime = performance.now();
+    var lastCardCrossed = 0;
 
     function frame(now) {
       var t = Math.min(1, Math.max(0, (now - startTime) / durationMs));
-      viewport.scrollLeft = targetScroll * easeOutQuart(t);
+      var sc = targetScroll * easeOutQuart(t);
+      viewport.scrollLeft = sc;
+
+      var curCard = Math.floor((sc + vpWidth / 2) / cardStride);
+      if (curCard !== lastCardCrossed) {
+        lastCardCrossed = curCard;
+        audio.playTick(t);
+      }
+
       if (t < 1) {
         requestAnimationFrame(frame);
       } else {
-        setTimeout(done, 150);
+        setTimeout(done, 160);
       }
     }
     requestAnimationFrame(frame);
@@ -507,11 +657,15 @@
     }
   }
 
-  function finishSpin(results, charSelect) {
+  function finishSpin(results, charSelect, featured) {
     var charText = charSelect && charSelect.options[charSelect.selectedIndex]
       ? charSelect.options[charSelect.selectedIndex].text.replace(/\s*\(Lv\.\d+\)$/, '')
       : 'Nhân vật';
     var wins = results.filter(function (r) { return r.is_win; });
+    var bestRarity = featured && featured.is_win ? featured.rarity : 'miss';
+
+    audio.playResultStinger(bestRarity, wins.length > 0);
+
     setBusy(false, wins.length > 0
       ? ('Chúc mừng! Bạn trúng ' + wins.length + ' phần thưởng — quà đã chuyển vào Hòm thư!')
       : 'Chúc bạn may mắn lần sau! Hãy thử lại vận may nhé.');
@@ -618,7 +772,11 @@
     var oddsBtn = document.getElementById('mw-open-odds');
     var oddsModal = document.getElementById('mw-odds-modal');
     if (oddsBtn && oddsModal) {
-      oddsBtn.addEventListener('click', function () { showModal(oddsModal); });
+      oddsBtn.addEventListener('click', function () {
+        audio.unlock();
+        audio.playUiTap();
+        showModal(oddsModal);
+      });
     }
     document.querySelectorAll('[data-modal-close]').forEach(function (el) {
       el.addEventListener('click', function () {
@@ -648,5 +806,171 @@
 
   function formatNumber(n) {
     return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  function bindSoundToggle(audioCtrl) {
+    var btn = document.getElementById('mw-sound-toggle');
+    var iconEl = document.getElementById('mw-sound-icon');
+    var labelEl = document.getElementById('mw-sound-label');
+    if (!btn) return;
+
+    function renderToggleState() {
+      var muted = audioCtrl.isMuted();
+      btn.classList.toggle('is-on', !muted);
+      btn.classList.toggle('is-muted', muted);
+      btn.setAttribute('aria-pressed', muted ? 'false' : 'true');
+      if (iconEl) iconEl.textContent = muted ? '🔇' : '🔊';
+      if (labelEl) labelEl.textContent = muted ? 'Âm thanh: TẮT' : 'Âm thanh: BẬT';
+    }
+
+    renderToggleState();
+    btn.addEventListener('click', function () {
+      var nextMuted = !audioCtrl.isMuted();
+      audioCtrl.setMuted(nextMuted);
+      renderToggleState();
+      if (!nextMuted) {
+        audioCtrl.unlock();
+        audioCtrl.playToggleOnChime();
+      }
+    });
+  }
+
+  /**
+   * Procedural Web Audio SFX Engine (zero external media files, 100% CSP safe, <1ms latency).
+   * Layered synthesis with soft master limiter (-6 dB headroom) and micro-pitch variation.
+   */
+  function createWheelAudioController() {
+    var STORAGE_KEY = 'kp_wheel_sound_muted';
+    var muted = false;
+    try {
+      muted = localStorage.getItem(STORAGE_KEY) === '1';
+    } catch (e) {}
+
+    var ctx = null;
+    var master = null;
+    var lastTickAt = 0;
+
+    function ensureContext() {
+      if (muted) return null;
+      var AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!ctx) {
+        try {
+          ctx = new AudioCtx();
+          master = ctx.createGain();
+          master.gain.value = muted ? 0 : 0.3;
+          if (ctx.createDynamicsCompressor) {
+            var comp = ctx.createDynamicsCompressor();
+            comp.threshold.value = -14;
+            comp.ratio.value = 6;
+            master.connect(comp);
+            comp.connect(ctx.destination);
+          } else {
+            master.connect(ctx.destination);
+          }
+        } catch (e) {
+          ctx = null;
+          master = null;
+        }
+      }
+      if (ctx && ctx.state === 'suspended') {
+        try { ctx.resume(); } catch (e) {}
+      }
+      return ctx;
+    }
+
+    function playNote(type, freqStart, freqEnd, startOffset, duration, peakGain) {
+      var ac = ensureContext();
+      if (!ac || !master || muted) return;
+      try {
+        var t0 = ac.currentTime + Math.max(0, startOffset || 0);
+        var osc = ac.createOscillator();
+        var g = ac.createGain();
+        osc.type = type || 'triangle';
+        osc.frequency.setValueAtTime(freqStart, t0);
+        if (freqEnd && freqEnd !== freqStart) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), t0 + duration);
+        }
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(peakGain, t0 + Math.min(0.012, duration * 0.25));
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(t0);
+        osc.stop(t0 + duration + 0.015);
+      } catch (e) {}
+    }
+
+    return {
+      isMuted: function () { return muted; },
+      setMuted: function (m) {
+        muted = !!m;
+        try { localStorage.setItem(STORAGE_KEY, muted ? '1' : '0'); } catch (e) {}
+        if (ctx && master) {
+          try {
+            master.gain.setValueAtTime(muted ? 0 : 0.3, ctx.currentTime);
+          } catch (e) {
+            master.gain.value = muted ? 0 : 0.3;
+          }
+        }
+      },
+      unlock: function () {
+        ensureContext();
+      },
+      playUiTap: function () {
+        playNote('triangle', 680, 440, 0, 0.038, 0.22);
+      },
+      playToggleOnChime: function () {
+        playNote('triangle', 523.25, 523.25, 0, 0.09, 0.28);
+        playNote('triangle', 783.99, 783.99, 0.06, 0.14, 0.32);
+      },
+      playSpinLaunch: function () {
+        playNote('triangle', 230, 620, 0, 0.19, 0.35);
+        playNote('sine', 460, 980, 0.03, 0.18, 0.22);
+      },
+      playTick: function (progress) {
+        if (muted) return;
+        var nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        if (nowMs - lastTickAt < 30) return;
+        lastTickAt = nowMs;
+        var p = Math.min(1, Math.max(0, progress || 0));
+        var variance = 1 + (Math.random() - 0.5) * 0.045;
+        // Subtle pitch rise toward final stop builds tension naturally
+        var baseFreq = (740 + p * 320) * variance;
+        playNote('triangle', baseFreq, baseFreq * 0.56, 0, 0.036, 0.26 + p * 0.12);
+        playNote('sine', baseFreq * 1.95, baseFreq * 1.2, 0, 0.02, 0.1);
+      },
+      playResultStinger: function (rarity, hasWin) {
+        if (muted) return;
+        if (!hasWin || rarity === 'miss') {
+          // Gentle 2-note marimba cadence (warm, non-harsh)
+          playNote('triangle', 329.63, 320, 0, 0.14, 0.26);
+          playNote('triangle', 261.63, 248, 0.12, 0.22, 0.24);
+          return;
+        }
+        if (rarity === 'red' || rarity === 'gold') {
+          // Epic Jackpot ("No Hu") multi-layer treasure fanfare
+          var fanfare = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+          playNote('triangle', 130.81, 130.81, 0, 0.65, 0.3);
+          for (var i = 0; i < fanfare.length; i++) {
+            var dur = i === fanfare.length - 1 ? 0.52 : 0.13;
+            playNote('triangle', fanfare[i], fanfare[i], i * 0.075, dur, 0.38);
+            playNote('sine', fanfare[i] * 2, fanfare[i] * 2, i * 0.075 + 0.01, dur * 0.85, 0.16);
+          }
+          return;
+        }
+        if (rarity === 'purple') {
+          var rareNotes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+          for (var j = 0; j < rareNotes.length; j++) {
+            playNote('triangle', rareNotes[j], rareNotes[j], j * 0.07, j === 4 ? 0.38 : 0.12, 0.34);
+          }
+          return;
+        }
+        // Common / Elite (Gray / Green): crisp 3-note RPG item pickup chime
+        playNote('triangle', 523.25, 523.25, 0, 0.1, 0.3);
+        playNote('triangle', 659.25, 659.25, 0.07, 0.11, 0.3);
+        playNote('triangle', 783.99, 783.99, 0.14, 0.28, 0.34);
+      }
+    };
   }
 })();

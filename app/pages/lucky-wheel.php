@@ -174,6 +174,10 @@ if ($isLoggedIn) {
         </div>
 
         <div class="mw-control-actions">
+            <button type="button" class="mw-btn-sound is-on" id="mw-sound-toggle" aria-pressed="true" title="Bật hoặc tắt âm thanh Vòng quay">
+                <span class="mw-sound-icon" id="mw-sound-icon" aria-hidden="true">🔊</span>
+                <span id="mw-sound-label">Âm thanh: BẬT</span>
+            </button>
             <label class="mw-fast-toggle">
                 <input type="checkbox" id="mw-skip-anim">
                 <span>Bỏ qua hiệu ứng</span>
@@ -206,7 +210,7 @@ if ($isLoggedIn) {
                 <div class="mw-stage-view" data-wheel-stage="circle" hidden>
                     <div class="mw-circle-wrap">
                         <div class="mw-circle-pointer" aria-hidden="true">▼</div>
-                        <canvas id="mw-circle-canvas" width="500" height="500" aria-label="Bánh xe quay thưởng"></canvas>
+                        <canvas id="mw-circle-canvas" width="520" height="520" aria-label="Bánh xe quay thưởng"></canvas>
                         <button type="button" class="mw-circle-hub" data-spin-trigger="1" aria-label="Quay 1 lượt">QUAY</button>
                     </div>
                 </div>
