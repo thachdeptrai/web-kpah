@@ -56,12 +56,12 @@ function kp_center_safe_path($path) {
     return is_string($path) && in_array($path, [
         '', '/thong-bao', '/lich-su-bao-mat', '/giftcode-cua-toi',
         '/theo-doi-don-nap', '/lich-su-nap', '/ho-so', '/nhan-vat',
-        '/diem-tich-luy', '/hom-thu', '/vong-quay', '/dien-dan', '/tin-tuc', '/tin-tuc#thong-bao-cap-nhat', '/tin-tuc#108-luong-son-bac'
+        '/diem-tich-luy', '/hom-thu', '/shop-combo', '/vong-quay', '/dien-dan', '/tin-tuc', '/tin-tuc#thong-bao-cap-nhat', '/tin-tuc#108-luong-son-bac'
     ], true);
 }
 function kp_admin_center_safe_path($path) {
     return is_string($path) && in_array($path, [
-        '', '/quan-tri', '/quan-tri/thong-bao', '/quan-tri/diem-tich-luy', '/quan-tri/doi-soat', '/quan-tri/forum'
+        '', '/quan-tri', '/quan-tri/thong-bao', '/quan-tri/diem-tich-luy', '/quan-tri/doi-soat', '/quan-tri/forum', '/quan-tri/shop-combo'
     ], true);
 }
 function kp_admin_notify($title,$body,$category='system',$path='') {

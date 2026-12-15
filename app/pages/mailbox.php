@@ -81,6 +81,7 @@ kp_player_head('Hòm thư nhân vật', 'mailbox', $user);
         <div class="mw-hero-pills">
             <span class="mw-pill mw-pill--gold"><b><?= (int) $counts['unclaimed'] ?></b> quà chờ nhận</span>
             <span class="mw-pill"><b><?= (int) $counts['total'] ?></b> tổng số thư</span>
+            <a class="mw-pill mw-pill--link" href="/shop-combo">Shop Combo giá rẻ ↗</a>
             <a class="mw-pill mw-pill--link" href="/vong-quay">Vào Vòng quay may mắn ↗</a>
         </div>
     </div>

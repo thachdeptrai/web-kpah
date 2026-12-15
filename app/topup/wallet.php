@@ -30,7 +30,7 @@ kp_topup_page_start('Ví VNĐ & đổi mốc','wallet',(string)$user['username']
 <section class="tp-hero"><span class="tp-kicker"><i></i> VÍ TÀI KHOẢN</span><h1>Số dư <em>VNĐ.</em></h1><p class="tp-lead">Dùng VNĐ trong ví để đổi Lượng cho nhân vật yêu thích. Hãy thoát hẳn game trên nhân vật nhận trước khi xác nhận.</p></section>
 <?php if($error):?><div class="tp-alert bad" role="alert"><?=kp_e($error)?></div><?php endif;?>
 <?php if($notice):?><div class="tp-alert warning" role="status"><?=kp_e($notice)?></div><?php endif;?>
-<section class="tp-section"><div class="tp-summary"><div><small>VNĐ hiện có</small><strong><?= $balance===null?'—':number_format($balance,0,',','.') ?>đ</strong></div><div><small>Nạp thêm</small><a class="tp-button-secondary" href="/nap-ngan-hang">Nạp VietQR ↗</a></div></div></section>
+<section class="tp-section"><div class="tp-summary"><div><small>VNĐ hiện có</small><strong><?= $balance===null?'—':number_format($balance,0,',','.') ?>đ</strong></div><div><small>Dùng ví</small><a class="tp-button-secondary" href="/shop-combo">Shop Combo ↗</a> <a class="tp-button-secondary" href="/nap-ngan-hang">Nạp VietQR ↗</a></div></div></section>
 <section class="tp-section"><div class="tp-grid two"><div class="tp-panel"><h2>Đổi VNĐ lấy Lượng</h2>
 <aside class="vnd-exchange-warning" role="note" aria-labelledby="vnd-exchange-warning-title">
  <div class="vnd-exchange-warning-mark" aria-hidden="true">!</div>

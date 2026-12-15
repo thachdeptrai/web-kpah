@@ -81,7 +81,7 @@ function kp_player_format($value)
 
 /** Original KPAH vector icons. Names come from fixed server-side templates only. */
 function kp_player_icon_svg(string $name): string {
-    static $allowed = ['dashboard','user','gamepad','trophy','wallet','gift','bell','receipt','shield','logout','points','bank','mail','wheel'];
+    static $allowed = ['dashboard','user','gamepad','trophy','wallet','gift','bell','receipt','shield','logout','points','bank','mail','wheel','bag'];
     if (!in_array($name,$allowed,true)) return '';
     $icons = [
         'dashboard' => '<path d="M3.5 13.2a8.5 8.5 0 1 1 17 0v5.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M7 13.5h3l1.4-3.2 2.2 6.1 1.5-3H18"/><path d="M8 4.7 6.8 3.5M16 4.7l1.2-1.2"/>',
@@ -98,6 +98,7 @@ function kp_player_icon_svg(string $name): string {
         'bank' => '<path d="m3 8 9-5 9 5v2H3zM4.5 10v8m5-8v8m5-8v8m5-8v8M3 18h18v3H3z"/><path d="M2 8h20"/>',
         'mail' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6 8.5-6"/>',
         'wheel' => '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v6.5M12 14.5V21M3 12h6.5M14.5 12H21M5.6 5.6l4.6 4.6M13.8 13.8l4.6 4.6M18.4 5.6l-4.6 4.6M10.2 13.8l-4.6 4.6"/>',
+        'bag' => '<path d="M6 8h12l1 12H5L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/><path d="M9.5 13h5"/>',
     ];
     $shape = $icons[$name];
     return '<svg class="kp-art-icon kp-art-icon--'.$name.'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><g>'.$shape.'</g></svg>';
@@ -127,6 +128,7 @@ function kp_player_head($title,$active,array $user,$withCharacters=false)
         : strtoupper(substr($username,0,1));
     $nav=[
         ['home','/tai-khoan','dashboard','Tổng quan'],
+        ['combo-shop','/shop-combo','bag','Shop Combo'],
         ['wheel','/vong-quay','wheel','Vòng quay may mắn'],
         ['mailbox','/hom-thu','mail','Hòm thư nhân vật'],
         ['profile','/ho-so','user','Hồ sơ'],
@@ -166,6 +168,7 @@ function kp_player_head($title,$active,array $user,$withCharacters=false)
 <link rel="stylesheet" href="/assets/css/player-art-icons.css?v=<?= (int)@filemtime(KP_ROOT.'/assets/css/player-art-icons.css') ?>">
 <link rel="stylesheet" href="/assets/css/brand-system.css?v=<?= (int)@filemtime(KP_ROOT.'/assets/css/brand-system.css') ?>">
 <?php if (in_array($active, ['wheel', 'mailbox'], true)): ?><link rel="stylesheet" href="/assets/css/mailbox-wheel.css?v=<?= (int)@filemtime(KP_ROOT.'/assets/css/mailbox-wheel.css') ?>"><?php endif; ?>
+<?php if ($active === 'combo-shop'): ?><link rel="stylesheet" href="/assets/css/combo-shop.css?v=<?= (int)@filemtime(KP_ROOT.'/assets/css/combo-shop.css') ?>"><?php endif; ?>
 </head>
 <body class="home-page portal-page">
 <a class="home-skip-link" href="#portal-content">Đến nội dung chính</a>
