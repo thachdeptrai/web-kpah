@@ -41,3 +41,4 @@ jobs:
           node tests/points_js_reverse_audit.test.js
           node tests/points_picker_ui.test.js
           node tests/combo_shop_ui.test.js
+          node tests/notifications_ui.test.js

@@ -169,6 +169,7 @@ function kp_player_head($title,$active,array $user,$withCharacters=false)
 <link rel="stylesheet" href="/assets/css/brand-system.css?v=<?= (int)@filemtime(KP_ROOT.'/assets/css/brand-system.css') ?>">
 <?php if (in_array($active, ['wheel', 'mailbox'], true)): ?><link rel="stylesheet" href="/assets/css/mailbox-wheel.css?v=<?= (int)@filemtime(KP_ROOT.'/assets/css/mailbox-wheel.css') ?>"><?php endif; ?>
 <?php if ($active === 'combo-shop'): ?><link rel="stylesheet" href="/assets/css/combo-shop.css?v=<?= (int)@filemtime(KP_ROOT.'/assets/css/combo-shop.css') ?>"><?php endif; ?>
+<?php if ($active === 'notifications'): ?><link rel="stylesheet" href="/assets/css/player-notifications.css?v=<?= (int)@filemtime(KP_ROOT.'/assets/css/player-notifications.css') ?>"><?php endif; ?>
 </head>
 <body class="home-page portal-page">
 <a class="home-skip-link" href="#portal-content">Đến nội dung chính</a>
