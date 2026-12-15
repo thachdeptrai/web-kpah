@@ -54,6 +54,10 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST') {
                 $db->prepare(kp_wheel_sql('DELETE FROM kp_lucky_wheel_prizes WHERE id = ?'))->execute([$pid]);
                 kp_admin_log_event('wheel_prize_delete_' . $pid, $actor);
                 $_SESSION['kp_admin_wheel_flash'] = ['actor' => $actor, 'message' => 'Đã xóa ô thưởng #' . $pid . '.'];
+            } elseif ($action === 'prune_logs') {
+                $deleted = kp_wheel_admin_prune_non_gold_logs($db);
+                kp_admin_log_event('wheel_logs_pruned_' . $deleted, $actor);
+                $_SESSION['kp_admin_wheel_flash'] = ['actor' => $actor, 'message' => 'Đã xóa ' . number_format($deleted, 0, ',', '.') . ' dòng log quay cũ dưới bậc Vàng (chỉ giữ lại Vàng & Đỏ).'];
             } else {
                 throw new InvalidArgumentException('Thao tác không hợp lệ.');
             }
@@ -97,6 +101,7 @@ if ($editIdReq) {
 $stats = ['spins' => 0, 'wins' => 0, 'points' => 0];
 $recentSpins = [];
 try {
+    kp_wheel_prune_legacy_logs_once($db);
     $stS = $db->query(kp_wheel_sql('SELECT COUNT(*) AS spins, COALESCE(SUM(is_win),0) AS wins, COALESCE(SUM(points_spent),0) AS points FROM kp_lucky_wheel_spins'))->fetch(PDO::FETCH_ASSOC);
     if ($stS) $stats = ['spins' => (int) $stS['spins'], 'wins' => (int) $stS['wins'], 'points' => (int) $stS['points']];
     $recentSpins = $db->query(kp_wheel_sql('SELECT s.*, u.username FROM kp_lucky_wheel_spins s LEFT JOIN team_user u ON u.id = s.user_id ORDER BY s.id DESC LIMIT 35'))->fetchAll(PDO::FETCH_ASSOC);
@@ -368,8 +373,17 @@ $pickerPayload = [
 
     <!-- Panel 4: Recent Spins Audit -->
     <section class="awm-card">
-        <span class="eyebrow">NHẬT KÝ QUAY THƯỞNG</span>
-        <h2>35 lượt quay gần nhất</h2>
+        <div class="awm-card-head-row">
+            <div>
+                <span class="eyebrow">NHẬT KÝ QUAY THƯỞNG</span>
+                <h2>35 lượt quay gần nhất</h2>
+            </div>
+            <form method="post" action="/quan-tri/vong-quay" class="awm-inline-form" data-confirm="Xóa hết toàn bộ log quay dưới bậc Vàng (chỉ giữ lại vật phẩm Vàng & Đỏ)?">
+                <input type="hidden" name="csrf" value="<?= kp_e($csrf) ?>">
+                <input type="hidden" name="action" value="prune_logs">
+                <button type="submit" class="awm-btn awm-btn--danger">Xóa log cũ (chỉ giữ Vàng &amp; Đỏ)</button>
+            </form>
+        </div>
         <?php if (!$recentSpins): ?>
             <p class="awm-muted">Chưa có dữ liệu người chơi quay thưởng.</p>
         <?php else: ?>

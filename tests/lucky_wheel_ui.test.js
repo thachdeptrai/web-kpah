@@ -230,7 +230,12 @@ function makeEl(tag, id, canvasTexts) {
                   balance: 240 - (fetchCalls - 1) * 10,
                   unclaimed_mail_count: fetchCalls,
                   next_token: (fetchCalls === 1 ? 'b' : 'c').repeat(32),
-                  results: [{ index: 0, is_win: true, prize_id: 17, title: 'Vat Pham Test #17', rarity: 'red', icon_url: '/res/images_gem/17.png', mail_id: 55 + fetchCalls }]
+                  results: fetchCalls === 1
+                    ? [
+                        { index: 0, is_win: true, prize_id: 16, title: 'Vat Pham Tim #16', rarity: 'purple', icon_url: '/res/images_gem/16.png', mail_id: 55 },
+                        { index: 1, is_win: true, prize_id: 17, title: 'Vat Pham Test #17', rarity: 'red', icon_url: '/res/images_gem/17.png', mail_id: 56 }
+                      ]
+                    : [{ index: 0, is_win: true, prize_id: 14, title: 'Vat Pham Vang #14', rarity: 'gold', icon_url: '/res/images_gem/14.png', mail_id: 57 }]
                 });
               }
             };
@@ -308,7 +313,8 @@ function makeEl(tag, id, canvasTexts) {
   flushFetch();
   assert.ok(oscStartedCount > beforeSpinNotes + 4, 'Winning Red jackpot plays multi-note Web Audio fanfare when sound is ON');
   assert.equal(balEl.textContent, '240');
-  assert.equal(fameEl.children.length, 1);
+  assert.equal(fameEl.children.length, 1, 'Hall of Fame live prepend ONLY includes Gold/Red (excludes Purple)');
+  assert.ok(fameEl.children[0].className.includes('mw-rarity-red'), 'Hall of Fame live entry is the Red win, not Purple');
   assert.ok(statusEl.textContent.includes('Hòm thư'));
 
   // Toggle Sound OFF -> persisted to localStorage and completely silent during spin!
@@ -322,6 +328,7 @@ function makeEl(tag, id, canvasTexts) {
   spinX1.trigger('click');
   flushFetch();
   assert.equal(oscStartedCount, mutedBaseline, 'Zero Web Audio notes played while muted');
+  assert.equal(fameEl.children.length, 2, 'Gold win also prepends to Hall of Fame');
 
   // Toggle Sound back ON -> plays confirmation chime
   soundBtn.trigger('click');

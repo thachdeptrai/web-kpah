@@ -286,15 +286,15 @@ if ($isLoggedIn) {
                     <span class="mw-eyebrow">TOÀN SERVER</span>
                     <h2>Bảng Vinh Danh <em>Nổ Hũ</em></h2>
                 </div>
-                <span class="mw-live-dot"><i></i> Tím · Vàng · Đỏ</span>
+                <span class="mw-live-dot"><i></i> Vàng · Đỏ</span>
             </header>
             <div class="mw-fame-list" id="mw-fame-list">
                 <?php if (!$hallOfFame): ?>
-                    <p class="mw-muted-empty">Chưa có chiến binh nào nổ giải Hiếm / Sử thi / Thần thoại. Hãy là người đầu tiên!</p>
+                    <p class="mw-muted-empty">Chưa có chiến binh nào nổ giải Sử thi (Vàng) / Thần thoại (Đỏ). Hãy là người đầu tiên!</p>
                 <?php else: ?>
                     <?php foreach ($hallOfFame as $f):
-                        $rk = (string) ($f['rarity'] ?? 'purple');
-                        $rm = $rarities[$rk] ?? $rarities['purple'];
+                        $rk = (string) ($f['rarity'] ?? 'gold');
+                        $rm = $rarities[$rk] ?? $rarities['gold'];
                     ?>
                     <div class="mw-fame-row mw-rarity-<?= kp_e($rk) ?>">
                         <span class="mw-fame-icon">

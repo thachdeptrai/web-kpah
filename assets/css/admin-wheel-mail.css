@@ -279,6 +279,8 @@
 .awm-pixel-icon { image-rendering: pixelated; object-fit: contain; }
 .awm-state-on { color: #15803d; font-weight: 700; }
 .awm-state-off { color: #94a3b8; }
+.awm-card-head-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.85rem; }
+.awm-card-head-row h2 { margin-bottom: 0; }
 .awm-row-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; }
 .awm-inline-form { display: inline; margin: 0; }
 .awm-danger-confirm { display: flex; align-items: center; gap: 0.4rem; font-weight: 700; color: #b91c1c; font-size: 0.84rem; cursor: pointer; }

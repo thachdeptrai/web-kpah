@@ -702,12 +702,12 @@
 
     if (fameEl) {
       results.forEach(function (r) {
-        if (r.is_win && (r.rarity === 'purple' || r.rarity === 'gold' || r.rarity === 'red')) {
+        if (r.is_win && (r.rarity === 'gold' || r.rarity === 'red')) {
           var emptyF = fameEl.querySelector('.mw-muted-empty');
           if (emptyF) emptyF.remove();
           var fRow = document.createElement('div');
           fRow.className = 'mw-fame-row mw-rarity-' + r.rarity;
-          var pal = RARITY_COLOR[r.rarity] || RARITY_COLOR.purple;
+          var pal = RARITY_COLOR[r.rarity] || RARITY_COLOR.gold;
           var copy = document.createElement('div');
           copy.className = 'mw-fame-copy';
           var bName = document.createElement('strong');
@@ -763,7 +763,7 @@
 
     note.textContent = winCount > 0
       ? ('Quà đã được gửi vào Hòm thư của nhân vật ' + charName + '. Vào game → Bản thân → Khác → Hòm thư (hoặc chat /thu) để nhận vào túi!')
-      : 'Đừng nản chí, các mốc vật phẩm hiếm Tím · Vàng · Đỏ vẫn đang chờ chủ nhân!';
+      : 'Đừng nản chí, các mốc vật phẩm hiếm Vàng · Đỏ vẫn đang chờ chủ nhân!';
 
     showModal(modal);
   }

@@ -238,10 +238,23 @@ if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     $spin10 = kp_wheel_execute_spin($pdo, 10, 101, 10, $tok2);
     lwm_ok($spin10['ok'] === true && $spin10['balance'] === 150 && count($spin10['results']) === 10 && $spin10['win_count'] === 1, 'x10 spin depleted last stock=1 prize and rolled remaining 9 rolls safely into miss');
 
-    // Verify Hall of Fame & user history
+    // Verify Hall of Fame (Gold & Red ONLY — Purple must NOT be announced!) & non-Gold log pruning
+    $pdo->exec(kp_wheel_sql("INSERT INTO kp_lucky_wheel_spins
+        (request_token, batch_index, batch_size, user_id, char_id, char_name, points_spent, is_win, prize_id, prize_title, rarity, icon_url, mail_id)
+        VALUES
+        ('d1111111111111111111111111111111', 0, 1, 10, 101, 'dizmegem', 10, 1, 90, 'Qua Tim', 'purple', '', 501),
+        ('d2222222222222222222222222222222', 0, 1, 10, 101, 'dizmegem', 10, 1, 91, 'Qua Vang', 'gold', '', 502)"));
     $fame = kp_wheel_hall_of_fame($pdo, 10);
-    $hist = kp_wheel_user_history($pdo, 10, 20);
-    lwm_ok(count($fame) === 2 && count($hist) === 11, 'Hall of Fame recorded 2 Red wins and history recorded 11 total rolls');
+    $fameRarities = array_column($fame, 'rarity');
+    $hist = kp_wheel_user_history($pdo, 10, 30);
+    lwm_ok(count($fame) === 3 && !in_array('purple', $fameRarities, true) && in_array('gold', $fameRarities, true) && in_array('red', $fameRarities, true), 'Hall of Fame ONLY announces Gold and Red wins (excludes Purple)');
+    lwm_ok(count($hist) === 13, 'history recorded all 13 rolls before pruning');
+
+    $pruned = kp_wheel_admin_prune_non_gold_logs($pdo);
+    $histAfterPrune = kp_wheel_user_history($pdo, 10, 30);
+    $remainingRarities = array_unique(array_column($histAfterPrune, 'rarity'));
+    sort($remainingRarities);
+    lwm_ok($pruned === 10 && count($histAfterPrune) === 3 && $remainingRarities === ['gold', 'red'], 'kp_wheel_admin_prune_non_gold_logs deletes all miss/gray/green/purple logs and keeps ONLY gold & red');
 
     // Verify mails arrived in kpah_mail and unclaimed gifts CANNOT be deleted
     $inbox = kp_mailbox_list_for_user($pdo, 10, 101, 'unclaimed');

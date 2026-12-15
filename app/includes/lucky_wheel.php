@@ -24,7 +24,7 @@ function kp_wheel_rarities(): array
     return [
         'gray' => ['key' => 'gray', 'label' => 'Phổ thông (Xám)', 'short' => 'Xám', 'bp_col' => 'gray_bp', 'default_bp' => 1000, 'announce' => false],
         'green' => ['key' => 'green', 'label' => 'Tinh anh (Xanh lục)', 'short' => 'Xanh lục', 'bp_col' => 'green_bp', 'default_bp' => 500, 'announce' => false],
-        'purple' => ['key' => 'purple', 'label' => 'Hiếm (Tím)', 'short' => 'Tím', 'bp_col' => 'purple_bp', 'default_bp' => 300, 'announce' => true],
+        'purple' => ['key' => 'purple', 'label' => 'Hiếm (Tím)', 'short' => 'Tím', 'bp_col' => 'purple_bp', 'default_bp' => 300, 'announce' => false],
         'gold' => ['key' => 'gold', 'label' => 'Sử thi (Vàng)', 'short' => 'Vàng', 'bp_col' => 'gold_bp', 'default_bp' => 150, 'announce' => true],
         'red' => ['key' => 'red', 'label' => 'Thần thoại (Đỏ)', 'short' => 'Đỏ', 'bp_col' => 'red_bp', 'default_bp' => 50, 'announce' => true],
     ];
@@ -603,13 +603,57 @@ function kp_wheel_format_spin_response(array $rows, int $balance, bool $replayed
     ];
 }
 
+/**
+ * Deletes spin logs below Gold tier (miss, gray, green, purple), keeping only Gold & Red wins.
+ */
+function kp_wheel_admin_prune_non_gold_logs(PDO $db): int
+{
+    kp_wheel_ensure_tables($db);
+    $st = $db->prepare(kp_wheel_sql("DELETE FROM kp_lucky_wheel_spins WHERE is_win = 0 OR rarity NOT IN ('gold', 'red')"));
+    $st->execute();
+    return $st->rowCount();
+}
+
+/**
+ * One-time automatic cleanup of legacy non-Gold spin logs on live deployment.
+ */
+function kp_wheel_prune_legacy_logs_once(PDO $db): void
+{
+    static $checked = false;
+    if ($checked || kp_mailbox_is_sqlite($db)) {
+        return;
+    }
+    $checked = true;
+    try {
+        if (!function_exists('kp_rate_dir')) {
+            return;
+        }
+        $dir = kp_rate_dir();
+        if ($dir === '') {
+            return;
+        }
+        $marker = $dir . '/wheel-prune-gold-20261215.done';
+        if (is_file($marker)) {
+            return;
+        }
+        kp_wheel_admin_prune_non_gold_logs($db);
+        @file_put_contents($marker, date('c'), LOCK_EX);
+        @chmod($marker, 0600);
+    } catch (Throwable $e) {
+        if (function_exists('kp_log')) {
+            kp_log('lucky wheel legacy log prune skipped', $e);
+        }
+    }
+}
+
 function kp_wheel_hall_of_fame(PDO $db, int $limit = 18): array
 {
     kp_wheel_ensure_tables($db);
+    kp_wheel_prune_legacy_logs_once($db);
     $limit = max(1, min(50, $limit));
     $sql = kp_wheel_sql("SELECT char_name, prize_title, rarity, icon_url, created_at
             FROM kp_lucky_wheel_spins
-            WHERE is_win = 1 AND rarity IN ('purple', 'gold', 'red')
+            WHERE is_win = 1 AND rarity IN ('gold', 'red')
             ORDER BY id DESC LIMIT {$limit}");
     return $db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
 }
@@ -618,6 +662,7 @@ function kp_wheel_user_history(PDO $db, int $userId, int $limit = 25): array
 {
     if ($userId < 1) return [];
     kp_wheel_ensure_tables($db);
+    kp_wheel_prune_legacy_logs_once($db);
     $limit = max(1, min(80, $limit));
     $st = $db->prepare(kp_wheel_sql("SELECT id, batch_size, char_name, points_spent, is_win, prize_title, rarity, icon_url, mail_id, created_at
                         FROM kp_lucky_wheel_spins
