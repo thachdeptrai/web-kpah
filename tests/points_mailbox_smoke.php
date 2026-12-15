@@ -35,7 +35,47 @@ $fakeCatalog = [
     'potions' => [14 => ['id' => 14, 'name' => 'Hoa tuyet', 'icon' => '/res/images_potion/14.png']],
     'gems' => [266 => ['id' => 266, 'name' => 'Ngoc rong 7 sao', 'icon' => '/res/images_gem/50.png']],
     'items' => [616 => ['id' => 616, 'name' => 'Dai Bach Thu', 'icon_id' => 616, 'icon' => '/res/icon/616.png']],
+    'attributes' => [
+        4 => ['id' => 4, 'name' => 'Sức mạnh', 'percent' => false, 'min' => 1, 'max' => 127, 'display_multiplier' => 1],
+        33 => ['id' => 33, 'name' => 'Sinh lực', 'percent' => false, 'min' => 1, 'max' => 127, 'display_multiplier' => 1000],
+    ],
 ];
+
+$equipWithOpts = kp_points_mailbox_payload_input([
+    'delivery_mode' => 'mailbox',
+    'mail_reward_kind' => 'item',
+    'mail_ref_id' => '616',
+    'mail_amount' => '1',
+    'mail_item_class' => '-1',
+    'mail_is_locked' => '1',
+    'mail_expire_days' => '0',
+    'mail_item_options' => '[{"id":4,"param":20},{"id":33,"param":5}]',
+], $fakeCatalog);
+pm_ok(
+    $equipWithOpts['item_attr'] === '4-20;33-5'
+    && strpos($equipWithOpts['auto_option_lines'], '#4 Sức mạnh +20') !== false
+    && strpos($equipWithOpts['auto_option_lines'], '#33 Sinh lực +5.000') !== false,
+    'equip item_options validates, serializes item_attr, and formats auto_option_lines cleanly'
+);
+
+foreach ([
+    ['[{"id":99,"param":10}]', 'unknown attribute ID'],
+    ['[{"id":4,"param":999}]', 'byte attribute > max 127'],
+    ['[{"id":4,"param":10},{"id":4,"param":20}]', 'duplicate attribute ID'],
+] as [$badJson, $label]) {
+    $caughtBad = false;
+    try {
+        kp_points_mailbox_payload_input([
+            'delivery_mode' => 'mailbox',
+            'mail_reward_kind' => 'item',
+            'mail_ref_id' => '616',
+            'mail_item_options' => $badJson,
+        ], $fakeCatalog);
+    } catch (RuntimeException $e) {
+        $caughtBad = true;
+    }
+    pm_ok($caughtBad, 'rejects invalid equip option (' . $label . ')');
+}
 
 $shopBlocked = false;
 try {
@@ -109,10 +149,12 @@ if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     $pdo->exec('CREATE TABLE tob_char (id INTEGER PRIMARY KEY AUTOINCREMENT, charname TEXT NOT NULL, `class` INTEGER DEFAULT 0, lastLv INTEGER DEFAULT 50, userId INTEGER NOT NULL, ban INTEGER NOT NULL DEFAULT 0, del INTEGER NOT NULL DEFAULT 1)');
     $pdo->exec('CREATE TABLE data_potion (id INTEGER PRIMARY KEY, idImage INTEGER NOT NULL, name TEXT NOT NULL, name2 TEXT NOT NULL DEFAULT "")');
     $pdo->exec('CREATE TABLE data_item (id INTEGER PRIMARY KEY, name TEXT NOT NULL, type INTEGER NOT NULL DEFAULT 0, level INTEGER NOT NULL DEFAULT 1, gender INTEGER NOT NULL DEFAULT 0, xstart INTEGER NOT NULL DEFAULT 0)');
+    $pdo->exec('CREATE TABLE data_attribute (id INTEGER PRIMARY KEY, name TEXT NOT NULL, ispercent INTEGER NOT NULL DEFAULT 0, decript TEXT NOT NULL DEFAULT "")');
     $pdo->exec("INSERT INTO team_user (id, username, ban) VALUES (10, 'heroacc', 0), (20, 'otheracc', 0), (30, 'bannedacc', 1)");
     $pdo->exec("INSERT INTO tob_char (id, charname, `class`, lastLv, userId, ban, del) VALUES (101, 'KiemKhach', 0, 95, 10, 0, 1), (202, 'OtherHero', 1, 70, 20, 0, 1), (301, 'BanHero', 0, 50, 30, 0, 1)");
     $pdo->exec("INSERT INTO data_potion (id, idImage, name) VALUES (14, 14, 'Hoa Tuyết')");
     $pdo->exec("INSERT INTO data_item (id, name, type, level, xstart) VALUES (616, 'Đại Bạch Thử', 26, 1, 616)");
+    $pdo->exec("INSERT INTO data_attribute (id, name, ispercent, decript) VALUES (4, 'Sức mạnh', 0, ''), (33, 'Sinh lực', 0, '')");
 
     // kpah_points tables
     $pdo->exec(kp_points_sql('CREATE TABLE kp_points_wallet (user_id INTEGER PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0, total_earned INTEGER NOT NULL DEFAULT 0, total_spent INTEGER NOT NULL DEFAULT 0, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)'));
@@ -203,10 +245,38 @@ if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     }
     pm_ok($rejectAutoBlocked, 'auto-fulfilled redemption cannot be rejected or refunded');
 
+    // Save an equipment reward with real custom options & verify mailbox + hydration
+    $pdo->prepare(kp_points_sql('INSERT INTO kp_points_rewards (title, description, points_cost, stock, delivery_type, is_active) VALUES (?, ?, ?, ?, ?, 1)'))
+        ->execute(['Đại Bạch Thử VIP', 'Full options thật', 150, 3, 'mailbox']);
+    $equipRewardId = (int) $pdo->lastInsertId();
+    kp_points_mailbox_save($pdo, $equipRewardId, $equipWithOpts);
+
+    $loadedMap = kp_points_mailbox_all($pdo, [['id' => $equipRewardId]]);
+    pm_ok(
+        isset($loadedMap[$equipRewardId])
+        && $loadedMap[$equipRewardId]['item_attr'] === '4-20;33-5'
+        && in_array('#4 Sức mạnh +20', $loadedMap[$equipRewardId]['item_attr_labels'], true)
+        && in_array('#33 Sinh lực +5.000', $loadedMap[$equipRewardId]['item_attr_labels'], true),
+        'kp_points_mailbox_all hydrates item_attr_labels and options_json from SQLite/MySQL'
+    );
+
+    $equipRid = kp_points_redeem(10, $equipRewardId, str_repeat('e', 32), 101, $pdo);
+    $equipMail = $pdo->query("SELECT attach_item_id, attach_item_attr FROM kpah_mail WHERE title = 'Quà Đổi Point #" . $equipRid . "' LIMIT 1")->fetch();
+    pm_ok($equipMail && (int) $equipMail['attach_item_id'] === 616 && $equipMail['attach_item_attr'] === '4-20;33-5', 'kpah_mail receives exact attach_item_attr from Point Shop equip reward');
+
     // Legacy manual reward still enters pending cleanly without creating kpah_mail
     $manualRid = kp_points_redeem(10, $manualId, str_repeat('d', 32), 101, $pdo);
     $manualStatus = $pdo->query(kp_points_sql('SELECT status FROM kp_points_redemptions WHERE id = ' . $manualRid))->fetchColumn();
-    pm_ok($manualStatus === 'pending' && (int) $pdo->query('SELECT COUNT(*) FROM kpah_mail')->fetchColumn() === 1, 'manual reward preserves legacy pending flow without premature mail');
+    pm_ok($manualStatus === 'pending' && (int) $pdo->query('SELECT COUNT(*) FROM kpah_mail')->fetchColumn() === 2, 'manual reward preserves legacy pending flow without premature mail');
+
+    // Verify auto-ALTER upgrade on pre-existing kp_points_reward_mail_payload missing item_attr
+    $legacyPdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    if ($ptsSchema !== '') {
+        $legacyPdo->exec('ATTACH DATABASE ":memory:" AS `' . $ptsSchema . '`');
+    }
+    $legacyPdo->exec(kp_points_sql('CREATE TABLE kp_points_reward_mail_payload (reward_id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, reward_kind TEXT NOT NULL DEFAULT "item", ref_id INTEGER NOT NULL DEFAULT -1, amount INTEGER NOT NULL DEFAULT 1, item_class INTEGER NOT NULL DEFAULT -1, is_locked INTEGER NOT NULL DEFAULT 0, expire_days INTEGER NOT NULL DEFAULT 0, attach_xu INTEGER NOT NULL DEFAULT 0, attach_luong INTEGER NOT NULL DEFAULT 0, attach_luong_lock INTEGER NOT NULL DEFAULT 0, extra_attachments TEXT NOT NULL DEFAULT "", mail_expire_days INTEGER NOT NULL DEFAULT 30)'));
+    kp_points_mailbox_ensure_table($legacyPdo);
+    pm_ok(kp_points_mailbox_has_attr_column($legacyPdo), 'ensure_table upgrades older kp_points_reward_mail_payload missing item_attr');
 
     // Deleting an unused mailbox reward removes both rewards row and payload row
     $pdo->prepare(kp_points_sql('INSERT INTO kp_points_rewards (title, points_cost, delivery_type, is_active) VALUES (?, ?, ?, 1)'))
@@ -230,5 +300,13 @@ foreach ([
 }
 $playerSrc = (string) file_get_contents(KP_ROOT . '/app/topup/points.php');
 pm_ok(strpos($playerSrc, '$user=kp_topup_user()') !== false && strpos($playerSrc, 'kp_points_audit_list($db,$userId') !== false, 'player route invariants intact');
+$adminSrc = (string) file_get_contents(KP_ROOT . '/app/topup/admin/points.php');
+pm_ok(
+    strpos($adminSrc, 'point-mailbox-options-box') !== false
+    && strpos($adminSrc, 'point-reward-edit-drawer') !== false
+    && strpos($adminSrc, 'LIMIT 25') !== false
+    && strpos($adminSrc, 'LIMIT 20') !== false,
+    'admin points page renders inline options builder and compacted drawers/logs'
+);
 
 echo "PASS: Point auto-mailbox smoke suite\n";

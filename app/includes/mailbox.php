@@ -84,17 +84,44 @@ function kp_mailbox_table_exists(PDO $db, string $table): bool
     }
 }
 
+function kp_mailbox_column_exists(PDO $db, string $table, string $column): bool
+{
+    if (!in_array($table, ['kpah_mail', 'kpah_mail_global'], true) || !preg_match('/\A[A-Za-z0-9_]{1,64}\z/D', $column)) {
+        return false;
+    }
+    try {
+        if (kp_mailbox_is_sqlite($db)) {
+            $cols = $db->query("PRAGMA table_info({$table})")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($cols as $c) {
+                if (($c['name'] ?? '') === $column) return true;
+            }
+            return false;
+        }
+        $st = $db->query("SHOW COLUMNS FROM `{$table}` LIKE '" . $column . "'");
+        return $st && $st->fetchColumn() !== false;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+function kp_mailbox_has_attr_column(PDO $db, string $table = 'kpah_mail'): bool
+{
+    static $cache = [];
+    $key = spl_object_id($db) . ':' . $table;
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+    return $cache[$key] = kp_mailbox_column_exists($db, $table, 'attach_item_attr');
+}
+
 function kp_mailbox_ensure_tables(PDO $db): void
 {
-    static $ready = false;
-    if ($ready) return;
+    static $readyIds = [];
+    $cacheKey = spl_object_id($db);
+    if (!empty($readyIds[$cacheKey])) return;
 
     $hasGlobal = kp_mailbox_table_exists($db, 'kpah_mail_global');
     $hasMail = kp_mailbox_table_exists($db, 'kpah_mail');
-    if ($hasGlobal && $hasMail) {
-        $ready = true;
-        return;
-    }
 
     if (kp_mailbox_is_sqlite($db)) {
         if (!$hasGlobal) {
@@ -117,6 +144,7 @@ function kp_mailbox_ensure_tables(PDO $db): void
               attach_item_class INTEGER NOT NULL DEFAULT -1,
               attach_item_lock INTEGER NOT NULL DEFAULT 0,
               attach_item_days INTEGER NOT NULL DEFAULT 0,
+              attach_item_attr TEXT NOT NULL DEFAULT '',
               extra_attachments TEXT NOT NULL DEFAULT '',
               active INTEGER NOT NULL DEFAULT 1,
               created_at INTEGER NOT NULL,
@@ -146,6 +174,7 @@ function kp_mailbox_ensure_tables(PDO $db): void
               attach_item_class INTEGER NOT NULL DEFAULT -1,
               attach_item_lock INTEGER NOT NULL DEFAULT 0,
               attach_item_days INTEGER NOT NULL DEFAULT 0,
+              attach_item_attr TEXT NOT NULL DEFAULT '',
               extra_attachments TEXT NOT NULL DEFAULT '',
               is_read INTEGER NOT NULL DEFAULT 0,
               is_claimed INTEGER NOT NULL DEFAULT 0,
@@ -155,7 +184,12 @@ function kp_mailbox_ensure_tables(PDO $db): void
               UNIQUE (global_mail_id, recipient_char_id)
             )");
         }
-        $ready = true;
+        foreach (['kpah_mail_global', 'kpah_mail'] as $tbl) {
+            if (!kp_mailbox_column_exists($db, $tbl, 'attach_item_attr')) {
+                $db->exec("ALTER TABLE {$tbl} ADD COLUMN attach_item_attr TEXT NOT NULL DEFAULT ''");
+            }
+        }
+        $readyIds[$cacheKey] = true;
         return;
     }
 
@@ -180,6 +214,7 @@ function kp_mailbox_ensure_tables(PDO $db): void
               `attach_item_class` TINYINT NOT NULL DEFAULT -1,
               `attach_item_lock` TINYINT NOT NULL DEFAULT 0,
               `attach_item_days` INT NOT NULL DEFAULT 0,
+              `attach_item_attr` VARCHAR(255) NOT NULL DEFAULT '',
               `extra_attachments` VARCHAR(1000) NOT NULL DEFAULT '',
               `active` TINYINT NOT NULL DEFAULT 1,
               `created_at` BIGINT NOT NULL,
@@ -211,6 +246,7 @@ function kp_mailbox_ensure_tables(PDO $db): void
               `attach_item_class` TINYINT NOT NULL DEFAULT -1,
               `attach_item_lock` TINYINT NOT NULL DEFAULT 0,
               `attach_item_days` INT NOT NULL DEFAULT 0,
+              `attach_item_attr` VARCHAR(255) NOT NULL DEFAULT '',
               `extra_attachments` VARCHAR(1000) NOT NULL DEFAULT '',
               `is_read` TINYINT NOT NULL DEFAULT 0,
               `is_claimed` TINYINT NOT NULL DEFAULT 0,
@@ -226,7 +262,16 @@ function kp_mailbox_ensure_tables(PDO $db): void
         kp_log('kp_mailbox_ensure_tables ddl failed', $e);
         throw new RuntimeException('Bảng Hòm thư game (kpah_mail) chưa được khởi tạo hoặc tài khoản DB web chưa được cấp quyền trên bảng kpah_mail.');
     }
-    $ready = true;
+    foreach (['kpah_mail_global', 'kpah_mail'] as $tbl) {
+        if (!kp_mailbox_column_exists($db, $tbl, 'attach_item_attr')) {
+            try {
+                $db->exec("ALTER TABLE `{$tbl}` ADD COLUMN `attach_item_attr` VARCHAR(255) NOT NULL DEFAULT '' AFTER `attach_item_days`");
+            } catch (Throwable $ignored) {
+                // Keep operational if web DB account has read/insert-only grants on kpah.*
+            }
+        }
+    }
+    $readyIds[$cacheKey] = true;
 }
 
 function kp_mailbox_now_ms(): int
@@ -249,8 +294,9 @@ function kp_mailbox_clean_text(string $raw, int $maxLen): string
  */
 function kp_game_reward_catalog(PDO $db): array
 {
-    static $cached = null;
-    if ($cached !== null) return $cached;
+    static $cachedByDb = [];
+    $cacheKey = spl_object_id($db);
+    if (isset($cachedByDb[$cacheKey])) return $cachedByDb[$cacheKey];
 
     $gemsRaw = is_file(__DIR__ . '/gem_catalog.php') ? (require __DIR__ . '/gem_catalog.php') : [];
     $gems = [];
@@ -304,8 +350,85 @@ function kp_game_reward_catalog(PDO $db): array
     } catch (Throwable $e) {
     }
 
-    $cached = ['potions' => $potions, 'gems' => $gems, 'items' => $items];
-    return $cached;
+    $attributes = [];
+    try {
+        if (function_exists('kp_giftcode_option_storage') || is_file(__DIR__ . '/giftcodes.php')) {
+            require_once __DIR__ . '/giftcodes.php';
+        }
+        $rows = $db->query('SELECT id, name, ispercent, decript FROM data_attribute ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $r) {
+            $aid = (int) $r['id'];
+            $isPct = ((int) ($r['ispercent'] ?? 0)) > 0;
+            $storage = function_exists('kp_giftcode_option_storage') ? kp_giftcode_option_storage($aid, $isPct) : null;
+            if ($storage === null) continue;
+            $attributes[$aid] = [
+                'id' => $aid,
+                'name' => trim((string) ($r['name'] ?? '')) ?: ('Option #' . $aid),
+                'percent' => $isPct,
+                'description' => trim((string) ($r['decript'] ?? '')),
+                'min' => 1,
+                'max' => (int) $storage['max'],
+                'display_multiplier' => ($aid === 33 || $aid === 34) ? 1000 : 1,
+            ];
+        }
+    } catch (Throwable $e) {
+    }
+
+    $cachedByDb[$cacheKey] = ['potions' => $potions, 'gems' => $gems, 'items' => $items, 'attributes' => $attributes];
+    return $cachedByDb[$cacheKey];
+}
+
+function kp_mailbox_clean_attr_spec(string $raw): string
+{
+    $raw = trim($raw);
+    if ($raw === '') return '';
+    $pairs = preg_split('/[;,|]/', $raw) ?: [];
+    $clean = [];
+    $seen = [];
+    foreach ($pairs as $pair) {
+        $pair = trim($pair);
+        if ($pair === '') continue;
+        $bits = preg_split('/[-=]/', $pair, 2);
+        if (!is_array($bits) || count($bits) !== 2 || !preg_match('/^\d{1,3}$/D', trim($bits[0])) || !preg_match('/^[1-9]\d{0,5}$/D', trim($bits[1]))) {
+            throw new InvalidArgumentException('Sai cú pháp chỉ số trang bị: ' . $pair);
+        }
+        $id = (int) trim($bits[0]);
+        $val = (int) trim($bits[1]);
+        if ($id < 0 || $id > 122 || isset($seen[$id])) {
+            throw new InvalidArgumentException('ID chỉ số trang bị không hợp lệ hoặc bị lặp: #' . $id);
+        }
+        $seen[$id] = true;
+        if (count($clean) >= 12) {
+            throw new InvalidArgumentException('Mỗi trang bị hỗ trợ tối đa 12 chỉ số tùy chỉnh.');
+        }
+        $clean[] = $id . '-' . $val;
+    }
+    return implode(';', $clean);
+}
+
+function kp_mailbox_format_attr_labels(string $attrSpec, array $catalog): array
+{
+    $attrSpec = trim($attrSpec);
+    if ($attrSpec === '') return [];
+    $attrs = $catalog['attributes'] ?? [];
+    $out = [];
+    foreach (preg_split('/[;,|]/', $attrSpec) ?: [] as $pair) {
+        $pair = trim($pair);
+        if ($pair === '') continue;
+        $bits = preg_split('/[-=]/', $pair, 2);
+        if (!is_array($bits) || count($bits) !== 2) continue;
+        $aid = (int) trim($bits[0]);
+        $val = (int) trim($bits[1]);
+        $meta = $attrs[$aid] ?? null;
+        if ($meta) {
+            $mult = (int) ($meta['display_multiplier'] ?? 1);
+            $pct = !empty($meta['percent']) ? '%' : '';
+            $out[] = '#' . $aid . ' ' . $meta['name'] . ' +' . number_format($val * $mult, 0, ',', '.') . $pct;
+        } else {
+            $out[] = 'Option #' . $aid . ' +' . number_format($val, 0, ',', '.');
+        }
+    }
+    return $out;
 }
 
 /**
@@ -341,13 +464,14 @@ function kp_mailbox_parse_extra_strict(string $raw): array
             $locked = isset($seg[3]) && $seg[3] !== '0';
             $out[] = ['kind' => 'G', 'id' => (int) $seg[1], 'qty' => (int) $seg[2], 'class' => -1, 'locked' => $locked, 'days' => 0];
         } elseif ($kind === 'I') {
-            if (count($seg) < 2 || count($seg) > 5 || !preg_match('/^\d+$/D', $seg[1])) {
-                throw new InvalidArgumentException('Sai cú pháp Trang bị (đúng: I:id[:phai[:khoa01[:ngay]]]): ' . $token);
+            if (count($seg) < 2 || count($seg) > 6 || !preg_match('/^\d+$/D', $seg[1])) {
+                throw new InvalidArgumentException('Sai cú pháp Trang bị (đúng: I:id[:phai[:khoa01[:ngay[:attr]]]]): ' . $token);
             }
             $cls = isset($seg[2]) && preg_match('/^-?\d+$/D', $seg[2]) ? (int) $seg[2] : -1;
             $locked = isset($seg[3]) && $seg[3] !== '0';
             $days = isset($seg[4]) && preg_match('/^\d+$/D', $seg[4]) ? (int) $seg[4] : 0;
-            $out[] = ['kind' => 'I', 'id' => (int) $seg[1], 'qty' => 1, 'class' => $cls, 'locked' => $locked, 'days' => $days];
+            $attrSpec = isset($seg[5]) ? kp_mailbox_clean_attr_spec($seg[5]) : '';
+            $out[] = ['kind' => 'I', 'id' => (int) $seg[1], 'qty' => 1, 'class' => $cls, 'locked' => $locked, 'days' => $days, 'attr' => $attrSpec];
         } else {
             throw new InvalidArgumentException('Loại đính kèm không hỗ trợ (chỉ P, G, I): ' . $token);
         }
@@ -365,7 +489,12 @@ function kp_mailbox_encode_extra(array $extras): string
         } elseif ($k === 'G') {
             $chunks[] = 'G:' . (int) $ex['id'] . ':' . (int) $ex['qty'] . ':' . (!empty($ex['locked']) ? 1 : 0);
         } elseif ($k === 'I') {
-            $chunks[] = 'I:' . (int) $ex['id'] . ':' . (int) ($ex['class'] ?? -1) . ':' . (!empty($ex['locked']) ? 1 : 0) . ':' . max(0, (int) ($ex['days'] ?? 0));
+            $base = 'I:' . (int) $ex['id'] . ':' . (int) ($ex['class'] ?? -1) . ':' . (!empty($ex['locked']) ? 1 : 0) . ':' . max(0, (int) ($ex['days'] ?? 0));
+            $attr = trim((string) ($ex['attr'] ?? ''));
+            if ($attr !== '') {
+                $base .= ':' . str_replace(';', ',', $attr);
+            }
+            $chunks[] = $base;
         }
     }
     return implode(';', $chunks);
@@ -373,7 +502,7 @@ function kp_mailbox_encode_extra(array $extras): string
 
 /**
  * Shared converter from Lucky Wheel prize / Point Shop mail payload into kp_mailbox_insert_for_char() fields.
- * Supports primary slot (xu, luong, luong_lock, potion, gem, item, or bundle) plus optional bonus currency/extras.
+ * Supports primary slot (xu, luong, luong_lock, potion, gem, item, or bundle) plus optional bonus currency/extras & item options.
  */
 function kp_mailbox_build_reward_spec(array $spec): array
 {
@@ -383,6 +512,8 @@ function kp_mailbox_build_reward_spec(array $spec): array
     $locked = !empty($spec['is_locked']);
     $days = max(0, (int) ($spec['expire_days'] ?? 0));
     $cls = (int) ($spec['item_class'] ?? -1);
+    $rawAttr = (string) ($spec['item_attr'] ?? '');
+    $cleanAttr = ($kind === 'item' && trim($rawAttr) !== '') ? kp_mailbox_clean_attr_spec($rawAttr) : '';
 
     $r = [
         'xu' => max(0, (int) ($spec['attach_xu'] ?? 0)),
@@ -390,7 +521,7 @@ function kp_mailbox_build_reward_spec(array $spec): array
         'luong_lock' => max(0, (int) ($spec['attach_luong_lock'] ?? 0)),
         'potion_id' => -1, 'potion_qty' => 0,
         'gem_id' => -1, 'gem_qty' => 0, 'gem_lock' => false,
-        'item_id' => -1, 'item_class' => -1, 'item_lock' => false, 'item_days' => 0,
+        'item_id' => -1, 'item_class' => -1, 'item_lock' => false, 'item_days' => 0, 'item_attr' => '',
         'extra_attachments' => '',
     ];
 
@@ -418,9 +549,10 @@ function kp_mailbox_build_reward_spec(array $spec): array
         $r['item_class'] = $cls;
         $r['item_lock'] = $locked;
         $r['item_days'] = $days;
+        $r['item_attr'] = $cleanAttr;
         if ($amt > 1) {
             for ($i = 1; $i < min(10, $amt) && count($extras) < 15; $i++) {
-                $extras[] = ['kind' => 'I', 'id' => $ref, 'qty' => 1, 'class' => $cls, 'locked' => $locked, 'days' => $days];
+                $extras[] = ['kind' => 'I', 'id' => $ref, 'qty' => 1, 'class' => $cls, 'locked' => $locked, 'days' => $days, 'attr' => $cleanAttr];
             }
         }
     }
@@ -533,19 +665,23 @@ function kp_mailbox_hydrate_attachments(array $mail, array $catalog): array
         $name = $g['name'] ?? ('Ngọc #' . $gid);
         $chips[] = ['kind' => 'gem', 'label' => $qty . '× ' . $name, 'qty' => $qty, 'icon' => (string) ($g['icon'] ?? ''), 'meta' => $locked ? 'Ngọc · Khóa' : 'Ngọc'];
     };
-    $addItem = static function (int $iid, int $cls, bool $locked, int $days) use (&$chips, $catalog): void {
+    $addItem = static function (int $iid, int $cls, bool $locked, int $days, string $attrSpec = '') use (&$chips, $catalog): void {
         if ($iid < 0) return;
         $it = $catalog['items'][$iid] ?? null;
         $name = $it['name'] ?? ('Trang bị #' . $iid);
         $metaParts = [];
         if ($locked) $metaParts[] = 'Khóa';
         $metaParts[] = $days > 0 ? ($days . ' ngày') : 'Vĩnh viễn';
-        $chips[] = ['kind' => 'item', 'label' => '1× ' . $name, 'qty' => 1, 'icon' => (string) ($it['icon'] ?? ''), 'meta' => implode(' · ', $metaParts)];
+        $attrLabels = $attrSpec !== '' ? kp_mailbox_format_attr_labels($attrSpec, $catalog) : [];
+        if ($attrLabels) {
+            $metaParts[] = count($attrLabels) . ' option';
+        }
+        $chips[] = ['kind' => 'item', 'label' => '1× ' . $name, 'qty' => 1, 'icon' => (string) ($it['icon'] ?? ''), 'meta' => implode(' · ', $metaParts), 'attrs' => $attrLabels];
     };
 
     $addPotion((int) ($mail['attach_potion_id'] ?? -1), (int) ($mail['attach_potion_qty'] ?? 0));
     $addGem((int) ($mail['attach_gem_id'] ?? -1), (int) ($mail['attach_gem_qty'] ?? 0), !empty($mail['attach_gem_lock']));
-    $addItem((int) ($mail['attach_item_id'] ?? -1), (int) ($mail['attach_item_class'] ?? -1), !empty($mail['attach_item_lock']), (int) ($mail['attach_item_days'] ?? 0));
+    $addItem((int) ($mail['attach_item_id'] ?? -1), (int) ($mail['attach_item_class'] ?? -1), !empty($mail['attach_item_lock']), (int) ($mail['attach_item_days'] ?? 0), (string) ($mail['attach_item_attr'] ?? ''));
 
     $rawExtra = trim((string) ($mail['extra_attachments'] ?? ''));
     if ($rawExtra !== '') {
@@ -553,7 +689,7 @@ function kp_mailbox_hydrate_attachments(array $mail, array $catalog): array
             foreach (kp_mailbox_parse_extra_strict($rawExtra) as $ex) {
                 if ($ex['kind'] === 'P') $addPotion($ex['id'], $ex['qty']);
                 elseif ($ex['kind'] === 'G') $addGem($ex['id'], $ex['qty'], $ex['locked']);
-                elseif ($ex['kind'] === 'I') $addItem($ex['id'], $ex['class'], $ex['locked'], $ex['days']);
+                elseif ($ex['kind'] === 'I') $addItem($ex['id'], $ex['class'], $ex['locked'], $ex['days'], (string) ($ex['attr'] ?? ''));
             }
         } catch (Throwable $e) {
         }
@@ -687,16 +823,21 @@ function kp_mailbox_insert_for_char(
 
     $itemId = (int) ($reward['item_id'] ?? -1);
     $itemClass = $itemId >= 0 ? (int) ($reward['item_class'] ?? -1) : -1;
+    $itemAttr = $itemId >= 0 ? kp_mailbox_clean_attr_spec((string) ($reward['item_attr'] ?? '')) : '';
+    $hasAttrCol = kp_mailbox_has_attr_column($db, 'kpah_mail');
 
-    $sql = "INSERT INTO kpah_mail (
-              global_mail_id, sender_char_id, sender_name, recipient_char_id, recipient_name,
+    $cols = "global_mail_id, sender_char_id, sender_name, recipient_char_id, recipient_name,
               mail_type, title, body, attach_xu, attach_luong, attach_luong_lock,
               attach_potion_id, attach_potion_qty, attach_gem_id, attach_gem_qty, attach_gem_lock,
-              attach_item_id, attach_item_class, attach_item_lock, attach_item_days, extra_attachments,
-              is_read, is_claimed, deleted_by_recipient, created_at, expires_at
-            ) VALUES (NULL, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)";
-    $st = $db->prepare($sql);
-    $st->execute([
+              attach_item_id, attach_item_class, attach_item_lock, attach_item_days, "
+          . ($hasAttrCol ? "attach_item_attr, " : "")
+          . "extra_attachments, is_read, is_claimed, deleted_by_recipient, created_at, expires_at";
+    $vals = "NULL, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+          . ($hasAttrCol ? "?, " : "")
+          . "?, 0, 0, 0, ?, ?";
+
+    $sql = "INSERT INTO kpah_mail ({$cols}) VALUES ({$vals})";
+    $params = [
         $cleanSender,
         $recipientCharId,
         trim($recipientName),
@@ -715,10 +856,15 @@ function kp_mailbox_insert_for_char(
         $itemClass,
         !empty($reward['item_lock']) ? 1 : 0,
         max(0, (int) ($reward['item_days'] ?? 0)),
-        $extraRaw,
-        $now,
-        $expiresAt,
-    ]);
+    ];
+    if ($hasAttrCol) {
+        $params[] = $itemAttr;
+    }
+    $params[] = $extraRaw;
+    $params[] = $now;
+    $params[] = $expiresAt;
+    $st = $db->prepare($sql);
+    $st->execute($params);
     return (int) $db->lastInsertId();
 }
 
@@ -781,19 +927,24 @@ function kp_mailbox_admin_send_global(
 
     $itemId = (int) ($reward['item_id'] ?? -1);
     $itemClass = $itemId >= 0 ? (int) ($reward['item_class'] ?? -1) : -1;
+    $itemAttr = $itemId >= 0 ? kp_mailbox_clean_attr_spec((string) ($reward['item_attr'] ?? '')) : '';
+    $hasAttrCol = kp_mailbox_has_attr_column($db, 'kpah_mail_global');
 
     $now = kp_mailbox_now_ms();
     $expiresAt = $expireDays > 0 ? ($now + $expireDays * 86400000) : 0;
 
-    $sql = "INSERT INTO kpah_mail_global (
-              mail_type, sender_name, title, body, min_level,
+    $cols = "mail_type, sender_name, title, body, min_level,
               attach_xu, attach_luong, attach_luong_lock,
               attach_potion_id, attach_potion_qty, attach_gem_id, attach_gem_qty, attach_gem_lock,
-              attach_item_id, attach_item_class, attach_item_lock, attach_item_days, extra_attachments,
-              active, created_at, expires_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)";
-    $st = $db->prepare($sql);
-    $st->execute([
+              attach_item_id, attach_item_class, attach_item_lock, attach_item_days, "
+          . ($hasAttrCol ? "attach_item_attr, " : "")
+          . "extra_attachments, active, created_at, expires_at";
+    $vals = "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+          . ($hasAttrCol ? "?, " : "")
+          . "?, 1, ?, ?";
+
+    $sql = "INSERT INTO kpah_mail_global ({$cols}) VALUES ({$vals})";
+    $params = [
         $mailType,
         $cleanSender,
         $cleanTitle,
@@ -811,9 +962,14 @@ function kp_mailbox_admin_send_global(
         $itemClass,
         !empty($reward['item_lock']) ? 1 : 0,
         max(0, (int) ($reward['item_days'] ?? 0)),
-        $extraRaw,
-        $now,
-        $expiresAt,
-    ]);
+    ];
+    if ($hasAttrCol) {
+        $params[] = $itemAttr;
+    }
+    $params[] = $extraRaw;
+    $params[] = $now;
+    $params[] = $expiresAt;
+    $st = $db->prepare($sql);
+    $st->execute($params);
     return (int) $db->lastInsertId();
 }

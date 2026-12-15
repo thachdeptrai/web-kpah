@@ -3,10 +3,16 @@
   'use strict';
 
   var catEl = document.getElementById('point-mailbox-catalog');
-  var catalog = { potions: [], gems: [], items: [] };
+  var catalog = { potions: [], gems: [], items: [], attributes: [] };
   if (catEl) {
     try { catalog = JSON.parse(catEl.textContent || '{}'); } catch (e) {}
   }
+
+  var attrList = Array.isArray(catalog.attributes) ? catalog.attributes : [];
+  var attrById = {};
+  attrList.forEach(function (a) {
+    if (a && a.id !== undefined) attrById[String(a.id)] = a;
+  });
 
   var KIND_UNIT = {
     item: 'Trang bị (tối đa 10/lượt)',
@@ -49,6 +55,119 @@
     var resultsBox = editor.querySelector('[data-pmb-results]');
     var previewBox = editor.querySelector('[data-pmb-preview]');
 
+    var optHidden = editor.querySelector('input[name="mail_item_options"]');
+    var optTagsBox = editor.querySelector('[data-pmb-option-tags]');
+    var optSearch = editor.querySelector('[data-pmb-opt-search]');
+    var optSel = editor.querySelector('[data-pmb-opt-select]');
+    var optParam = editor.querySelector('[data-pmb-opt-param]');
+    var optAddBtn = editor.querySelector('[data-pmb-opt-add]');
+    var optMsg = editor.querySelector('[data-pmb-opt-msg]');
+
+    var optList = [];
+    if (optHidden && optHidden.value) {
+      try {
+        var parsedOpts = JSON.parse(optHidden.value);
+        if (Array.isArray(parsedOpts)) {
+          optList = parsedOpts.filter(function (o) {
+            return o && Number.isInteger(Number(o.id)) && Number(o.id) >= 0 && Number(o.param) > 0;
+          }).map(function (o) {
+            return { id: parseInt(o.id, 10), param: parseInt(o.param, 10) };
+          });
+        }
+      } catch (e) {}
+    }
+
+    function formatAttrLabel(id, param) {
+      var meta = attrById[String(id)];
+      if (!meta) return 'Option #' + id + ' +' + formatNumber(param);
+      var mult = meta.display_multiplier ? Number(meta.display_multiplier) : 1;
+      var pct = meta.percent ? '%' : '';
+      return '#' + meta.id + ' ' + meta.name + ' +' + formatNumber(param * mult) + pct;
+    }
+
+    function syncParamRange() {
+      if (!optSel || !optParam) return;
+      var meta = attrById[String(optSel.value || '')];
+      var minVal = meta && meta.min ? Number(meta.min) : 1;
+      var maxVal = meta && meta.max ? Number(meta.max) : 32767;
+      optParam.min = String(minVal);
+      optParam.max = String(maxVal);
+      var cur = parseInt(optParam.value || String(minVal), 10);
+      if (isNaN(cur) || cur < minVal) optParam.value = String(minVal);
+      else if (cur > maxVal) optParam.value = String(maxVal);
+    }
+
+    function syncOptionSelect() {
+      if (!optSel) return;
+      var prev = optSel.value;
+      while (optSel.firstChild) optSel.removeChild(optSel.firstChild);
+      if (!attrList.length) {
+        var none = document.createElement('option');
+        none.value = '';
+        none.textContent = '(Chưa có data_attribute từ DB)';
+        optSel.appendChild(none);
+        return;
+      }
+      var q = optSearch ? normText(optSearch.value) : '';
+      var qNum = q.replace(/^#/, '');
+      var count = 0;
+      var kept = false;
+      for (var i = 0; i < attrList.length && count < 150; i++) {
+        var a = attrList[i];
+        if (!q || String(a.id) === qNum || normText(a.name).indexOf(q) !== -1) {
+          var op = document.createElement('option');
+          op.value = String(a.id);
+          var note = Number(a.display_multiplier) > 1 ? (' [x' + a.display_multiplier + ']') : '';
+          op.textContent = '#' + a.id + ' · ' + a.name + (a.percent ? ' (%)' : '') + note + ' (' + (a.min || 1) + '..' + (a.max || 32767) + ')';
+          if (String(a.id) === prev) kept = true;
+          optSel.appendChild(op);
+          count++;
+        }
+      }
+      if (!count) {
+        var emptyOp = document.createElement('option');
+        emptyOp.value = '';
+        emptyOp.textContent = 'Không tìm thấy chỉ số phù hợp';
+        optSel.appendChild(emptyOp);
+      } else if (kept) {
+        optSel.value = prev;
+      }
+      syncParamRange();
+    }
+
+    function renderOptionTags() {
+      if (optHidden) optHidden.value = JSON.stringify(optList);
+      if (!optTagsBox) return;
+      while (optTagsBox.firstChild) optTagsBox.removeChild(optTagsBox.firstChild);
+      if (!optList.length) {
+        var blank = document.createElement('span');
+        blank.className = 'tp-muted';
+        blank.textContent = 'Chưa gắn option (mặc định chỉ số gốc của trang bị).';
+        optTagsBox.appendChild(blank);
+        return;
+      }
+      optList.forEach(function (entry, idx) {
+        var tag = document.createElement('span');
+        tag.className = 'point-mailbox-opt-tag';
+        var txt = document.createElement('span');
+        txt.textContent = formatAttrLabel(entry.id, entry.param);
+        tag.appendChild(txt);
+        var rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'point-mailbox-opt-remove';
+        rm.setAttribute('aria-label', 'Xóa option ' + entry.id);
+        rm.textContent = '×';
+        rm.addEventListener('click', function () {
+          optList.splice(idx, 1);
+          if (optMsg) optMsg.textContent = '';
+          renderOptionTags();
+          updatePreview();
+        });
+        tag.appendChild(rm);
+        optTagsBox.appendChild(tag);
+      });
+    }
+
     function currentMode() {
       for (var i = 0; i < modeRadios.length; i++) {
         if (modeRadios[i].checked) return modeRadios[i].value;
@@ -86,11 +205,12 @@
         }
         previewBox.appendChild(box);
 
+        var optSuffix = (kind === 'item' && optList.length) ? (' · ' + optList.length + ' options') : '';
         var copy = document.createElement('span');
         copy.className = 'point-mailbox-preview-text';
-        copy.textContent = found
+        copy.textContent = (found
           ? ('Tự gửi thư: ' + (amt > 1 ? (amt + '× ') : '') + found.name + ' (#' + found.id + ')')
-          : (refId >= 0 ? ('ID #' + refId + ' · ' + (KIND_UNIT[kind] || kind)) : 'Chọn hoặc nhập ID vật phẩm cần gửi');
+          : (refId >= 0 ? ('ID #' + refId + ' · ' + (KIND_UNIT[kind] || kind)) : 'Chọn hoặc nhập ID vật phẩm cần gửi')) + optSuffix;
         previewBox.appendChild(copy);
       } else if (kind === 'bundle') {
         var bSpan = document.createElement('span');
@@ -200,7 +320,43 @@
     if (refInput) refInput.addEventListener('input', function () { renderResults(); updatePreview(); });
     if (amountInput) amountInput.addEventListener('input', updatePreview);
     if (searchInput) searchInput.addEventListener('input', renderResults);
+    if (optSearch) optSearch.addEventListener('input', syncOptionSelect);
+    if (optSel) optSel.addEventListener('change', syncParamRange);
+    if (optAddBtn) {
+      optAddBtn.addEventListener('click', function () {
+        if (optMsg) optMsg.textContent = '';
+        if (!optSel) return;
+        var aid = parseInt(optSel.value || '-1', 10);
+        if (isNaN(aid) || aid < 0) {
+          if (optMsg) optMsg.textContent = 'Hãy chọn 1 chỉ số từ danh sách.';
+          return;
+        }
+        if (optList.length >= 12) {
+          if (optMsg) optMsg.textContent = 'Mỗi trang bị chỉ hỗ trợ tối đa 12 options.';
+          return;
+        }
+        for (var i = 0; i < optList.length; i++) {
+          if (Number(optList[i].id) === aid) {
+            if (optMsg) optMsg.textContent = 'Option #' + aid + ' đã được thêm rồi (xóa để đặt lại).';
+            return;
+          }
+        }
+        var meta = attrById[String(aid)];
+        var minVal = meta && meta.min ? Number(meta.min) : 1;
+        var maxVal = meta && meta.max ? Number(meta.max) : 32767;
+        var val = optParam ? parseInt(optParam.value || String(minVal), 10) : minVal;
+        if (isNaN(val) || val < minVal || val > maxVal) {
+          if (optMsg) optMsg.textContent = 'Giá trị chỉ số phải từ ' + minVal + ' đến ' + maxVal + '.';
+          return;
+        }
+        optList.push({ id: aid, param: val });
+        renderOptionTags();
+        updatePreview();
+      });
+    }
 
+    syncOptionSelect();
+    renderOptionTags();
     syncVisibility();
   });
 })();

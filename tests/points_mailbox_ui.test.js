@@ -44,6 +44,7 @@ function makeNode(tag, attrs = {}) {
       return ch;
     },
     get firstChild() { return this.children[0] || null; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
     addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
     fire(ev, payload) { (listeners[ev] || []).forEach(fn => fn(payload || {})); },
     closest() { return null; },
@@ -57,7 +58,11 @@ const catEl = makeNode('script');
 catEl.textContent = JSON.stringify({
   potions: [{ id: 14, name: 'Hoa Tuyết', icon: '/res/images_potion/14.png' }],
   gems: [{ id: 266, name: 'Ngọc Rồng 7 Sao', icon: '/res/images_gem/50.png' }],
-  items: [{ id: 616, name: 'Đại Bạch Thử', icon_id: 616, level: 1, icon: '/res/icon/616.png' }]
+  items: [{ id: 616, name: 'Đại Bạch Thử', icon_id: 616, level: 1, icon: '/res/icon/616.png' }],
+  attributes: [
+    { id: 4, name: 'Sức mạnh', percent: false, min: 1, max: 127, display_multiplier: 1 },
+    { id: 33, name: 'Sinh lực', percent: false, min: 1, max: 127, display_multiplier: 1000 }
+  ]
 });
 
 const titleField = makeNode('input');
@@ -87,6 +92,13 @@ const lockOpt = makeNode('div');
 const searchInput = makeNode('input');
 const resultsBox = makeNode('div');
 const previewBox = makeNode('div');
+const optHidden = makeNode('input');
+const optTagsBox = makeNode('div');
+const optSearch = makeNode('input');
+const optSel = makeNode('select');
+const optParam = makeNode('input'); optParam.value = '1';
+const optAddBtn = makeNode('button');
+const optMsg = makeNode('p');
 
 const editor = makeNode('div');
 editor.closest = sel => (sel === 'form' ? form : null);
@@ -102,7 +114,14 @@ editor.querySelector = sel => ({
   '[data-pmb-lock-opt]': lockOpt,
   '[data-pmb-search]': searchInput,
   '[data-pmb-results]': resultsBox,
-  '[data-pmb-preview]': previewBox
+  '[data-pmb-preview]': previewBox,
+  'input[name="mail_item_options"]': optHidden,
+  '[data-pmb-option-tags]': optTagsBox,
+  '[data-pmb-opt-search]': optSearch,
+  '[data-pmb-opt-select]': optSel,
+  '[data-pmb-opt-param]': optParam,
+  '[data-pmb-opt-add]': optAddBtn,
+  '[data-pmb-opt-msg]': optMsg
 }[sel] || null);
 
 vm.runInNewContext(src, {
@@ -123,6 +142,18 @@ assert.equal(refInput.value, '616', 'clicking item populates mail_ref_id');
 assert.equal(titleField.value, 'Đại Bạch Thử', 'auto-fills empty title');
 assert.equal(iconField.value, '616', 'auto-syncs display icon_id');
 assert.equal(itemField.value, '616', 'auto-syncs display item_id');
+
+assert.equal(optSel.children.length, 2, 'populates attribute options from catalog');
+optSel.value = '4';
+optSel.fire('change');
+optParam.value = '25';
+optAddBtn.fire('click');
+assert.equal(optHidden.value, '[{"id":4,"param":25}]', 'adds option into mail_item_options JSON');
+assert.equal(optTagsBox.children.length, 1, 'renders option tag chip');
+optAddBtn.fire('click');
+assert.ok(/được thêm/.test(optMsg.textContent), 'blocks duplicate option add with friendly message');
+optTagsBox.children[0].children[1].fire('click');
+assert.equal(optHidden.value, '[]', 'removes option tag when clicking ×');
 
 kindSel.value = 'potion';
 kindSel.fire('change');

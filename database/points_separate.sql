@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS kp_points_reward_mail_payload (
   item_class TINYINT NOT NULL DEFAULT -1,
   is_locked TINYINT(1) NOT NULL DEFAULT 0,
   expire_days INT UNSIGNED NOT NULL DEFAULT 0,
+  item_attr VARCHAR(255) NOT NULL DEFAULT '',
   attach_xu BIGINT UNSIGNED NOT NULL DEFAULT 0,
   attach_luong INT UNSIGNED NOT NULL DEFAULT 0,
   attach_luong_lock INT UNSIGNED NOT NULL DEFAULT 0,

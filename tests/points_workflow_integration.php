@@ -229,4 +229,23 @@ try {kp_points_review_redemption($autoRid,1,'rejected','Không thể hoàn đơn
 catch(RuntimeException $e){$rejectBlocked=true;}
 point_ok($rejectBlocked,'stage 9 blocks rejecting/refunding an already auto-fulfilled mailbox redemption');
 
+// Stage 9b: Custom item options persist across kp_points_mailbox_save -> kpah_mail.attach_item_attr.
+$db->prepare(kp_points_sql('INSERT INTO kp_points_rewards (title,description,points_cost,stock,delivery_type,is_active) VALUES (?,?,?,?,?,1)'))
+   ->execute(['Trang Bị Options CI','Gửi kèm item_attr',60,2,'mailbox']);
+$optReward=(int)$db->lastInsertId();
+$optPayload=kp_points_mailbox_payload_input([
+    'delivery_mode'=>'mailbox',
+    'mail_reward_kind'=>'item',
+    'mail_ref_id'=>'616',
+    'mail_amount'=>'1',
+    'mail_item_class'=>'-1',
+    'mail_is_locked'=>'1',
+    'mail_expire_days'=>'0',
+    'mail_item_options'=>'[{"id":4,"param":20}]',
+]);
+kp_points_mailbox_save($db,$optReward,$optPayload);
+$optRid=kp_points_redeem(101,$optReward,'88888888888888888888888888888888',101);
+$optMail=$db->query("SELECT attach_item_id,attach_item_attr FROM kpah_mail WHERE title='Quà Đổi Point #".$optRid."' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+point_ok($optMail && (int)$optMail['attach_item_id']===616 && $optMail['attach_item_attr']==='4-20','stage 9b persists attach_item_attr on kpah_mail');
+
 echo "Point workflow integration PASS\n";
