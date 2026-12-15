@@ -285,7 +285,7 @@ if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     $balStill = (int) $pdo->query(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id = 10'))->fetchColumn();
     lwm_ok($balStill === 150, 'wallet balance untouched after rejected spin');
 
-    // 10. 250-Spin Guaranteed Gold/Red Pity System tests (x1, x10 crossing 250, reset on hit, stock-out hold at 249, immune to log pruning)
+    // 10. 150-Spin Guaranteed Gold/Red Pity System tests (x1, x10 crossing 150, reset on hit, stock-out hold at 149, immune to log pruning)
     $pdo->exec(kp_points_sql('UPDATE kp_points_wallet SET balance = 500 WHERE user_id = 10'));
     kp_wheel_admin_save_config($pdo, [
         'is_active' => 1,
@@ -311,46 +311,46 @@ if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
         'amount' => 500000,
         'is_active' => 1,
     ]);
-    lwm_ok($goldPrizeId > 0 && $redUnlimitedId > 0, 'added Gold & Red prizes for 250-spin pity test');
+    lwm_ok($goldPrizeId > 0 && $redUnlimitedId > 0, 'added Gold & Red prizes for 150-spin pity test');
 
-    // Set pity to 248 -> roll #249 misses (pity=249), roll #250 MUST trigger 100% Gold/Red & reset pity to 0!
-    $pdo->exec(kp_wheel_sql('UPDATE kp_lucky_wheel_pity SET pity_count = 248, total_pity_triggers = 0 WHERE user_id = 10'));
-    $r249 = kp_wheel_execute_spin($pdo, 10, 101, 1, str_repeat('e', 32));
-    lwm_ok($r249['win_count'] === 0 && $r249['pity_count'] === 249, 'roll #249 increments pity_count cleanly to 249');
+    // Set pity to 148 -> roll #149 misses (pity=149), roll #150 MUST trigger 100% Gold/Red & reset pity to 0!
+    $pdo->exec(kp_wheel_sql('UPDATE kp_lucky_wheel_pity SET pity_count = 148, total_pity_triggers = 0 WHERE user_id = 10'));
+    $r149 = kp_wheel_execute_spin($pdo, 10, 101, 1, str_repeat('e', 32));
+    lwm_ok($r149['win_count'] === 0 && $r149['pity_count'] === 149 && $r149['pity_target'] === 150, 'roll #149 increments pity_count cleanly to 149/150');
 
     // Pruning non-Gold logs MUST NOT reset player pity_count!
     kp_wheel_admin_prune_non_gold_logs($pdo);
     $pityAfterPrune = kp_wheel_user_pity($pdo, 10);
-    lwm_ok($pityAfterPrune['pity_count'] === 249, 'pruning spin logs preserves player pity_count=249');
+    lwm_ok($pityAfterPrune['pity_count'] === 149 && $pityAfterPrune['pity_target'] === 150, 'pruning spin logs preserves player pity_count=149');
 
-    $r250 = kp_wheel_execute_spin($pdo, 10, 101, 1, str_repeat('f', 32));
-    $hit250 = $r250['results'][0];
+    $r150 = kp_wheel_execute_spin($pdo, 10, 101, 1, str_repeat('f', 32));
+    $hit150 = $r150['results'][0];
     lwm_ok(
-        $r250['win_count'] === 1
-        && $hit250['is_win'] === true
-        && $hit250['is_pity'] === true
-        && in_array($hit250['rarity'], ['gold', 'red'], true)
-        && $r250['pity_count'] === 0,
-        '250th real spin guarantees 100% Gold or Red prize even at 100% miss rate and resets pity to 0'
+        $r150['win_count'] === 1
+        && $hit150['is_win'] === true
+        && $hit150['is_pity'] === true
+        && in_array($hit150['rarity'], ['gold', 'red'], true)
+        && $r150['pity_count'] === 0,
+        '150th real spin guarantees 100% Gold or Red prize even at 100% miss rate and resets pity to 0'
     );
 
-    // x10 crossing 250: start at 245 -> roll index 4 triggers pity (250th) & remaining 5 rolls leave pity_count = 5!
-    $pdo->exec(kp_wheel_sql('UPDATE kp_lucky_wheel_pity SET pity_count = 245 WHERE user_id = 10'));
+    // x10 crossing 150: start at 145 -> roll index 4 triggers pity (150th) & remaining 5 rolls leave pity_count = 5!
+    $pdo->exec(kp_wheel_sql('UPDATE kp_lucky_wheel_pity SET pity_count = 145 WHERE user_id = 10'));
     $rCross = kp_wheel_execute_spin($pdo, 10, 101, 10, '1234567890abcdef1234567890abcdef');
     lwm_ok(
         $rCross['win_count'] === 1
         && $rCross['results'][4]['is_pity'] === true
         && in_array($rCross['results'][4]['rarity'], ['gold', 'red'], true)
         && $rCross['pity_count'] === 5,
-        'x10 spin starting at 245 triggers guaranteed Gold/Red on 5th roll and carries 5 rolls toward next cycle'
+        'x10 spin starting at 145 triggers guaranteed Gold/Red on 5th roll and carries 5 rolls toward next cycle'
     );
 
-    // Stock-out protection: if 0 Gold & 0 Red in stock at 249, pity holds safely at 249 (never wasted)
+    // Stock-out protection: if 0 Gold & 0 Red in stock at 149, pity holds safely at 149 (never wasted)
     $pdo->exec(kp_wheel_sql("UPDATE kp_lucky_wheel_prizes SET stock = 0 WHERE rarity IN ('gold', 'red')"));
     kp_wheel_admin_save_prize($pdo, ['rarity' => 'gray', 'reward_kind' => 'xu', 'amount' => 1000, 'is_active' => 1]);
-    $pdo->exec(kp_wheel_sql('UPDATE kp_lucky_wheel_pity SET pity_count = 249 WHERE user_id = 10'));
+    $pdo->exec(kp_wheel_sql('UPDATE kp_lucky_wheel_pity SET pity_count = 149 WHERE user_id = 10'));
     $rHold = kp_wheel_execute_spin($pdo, 10, 101, 1, 'abcdef1234567890abcdef1234567890');
-    lwm_ok($rHold['pity_count'] === 249, 'when 0 Gold/Red in stock, 250th roll holds pity at 249 instead of wasting it');
+    lwm_ok($rHold['pity_count'] === 149, 'when 0 Gold/Red in stock, 150th roll holds pity at 149 instead of wasting it');
 } else {
     echo "SKIP: pdo_sqlite extension not loaded\n";
 }

@@ -19,7 +19,7 @@ require_once __DIR__ . '/points_recipient.php';
 require_once __DIR__ . '/points_audit.php';
 require_once __DIR__ . '/user_center.php';
 
-const KP_WHEEL_PITY_THRESHOLD = 250;
+const KP_WHEEL_PITY_THRESHOLD = 150;
 
 function kp_wheel_rarities(): array
 {
@@ -423,7 +423,7 @@ function kp_wheel_user_pity(PDO $db, int $userId): array
 }
 
 /**
- * Picks a guaranteed Gold or Red active in-stock prize on the 250th pity roll,
+ * Picks a guaranteed Gold or Red active in-stock prize on the 150th pity roll,
  * respecting the Admin's relative Gold vs Red probabilities (normalized to 100%).
  * Returns null only if zero Gold & zero Red prizes are active & in stock.
  */
@@ -459,7 +459,7 @@ function kp_wheel_pick_pity_gold_or_red(array $odds): ?int
 /**
  * Executes a x1 or x10 Lucky Wheel spin atomically.
  * Checks ban=0, character ownership, idempotency request_token, Point balance, prize stock,
- * and 250-spin guaranteed Gold/Red pity counter.
+ * and 150-spin guaranteed Gold/Red pity counter.
  */
 function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount, string $requestToken): array
 {
@@ -565,7 +565,7 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
         $pityCount = max(0, (int) ($pityRow['pity_count'] ?? 0));
         $pityTriggers = max(0, (int) ($pityRow['total_pity_triggers'] ?? 0));
 
-        // 5. Roll each spin with CSPRNG, 250-spin Gold/Red pity guarantee, live stock updates, and instant kpah_mail delivery
+        // 5. Roll each spin with CSPRNG, 150-spin Gold/Red pity guarantee, live stock updates, and instant kpah_mail delivery
         $expireDays = max(0, (int) ($config['mail_expire_days'] ?? 30));
         $stStock = $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_prizes SET stock = CASE WHEN stock IS NULL THEN NULL ELSE stock - 1 END, won_count = won_count + 1 WHERE id = ? AND (stock IS NULL OR stock > 0)'));
         $stLog = $db->prepare(kp_wheel_sql('INSERT INTO kp_lucky_wheel_spins (request_token, batch_index, batch_size, user_id, char_id, char_name, points_spent, is_win, prize_id, prize_title, rarity, icon_url, mail_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'));
@@ -583,7 +583,7 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
                     $pickedIdx = $pityIdx;
                     $isPityHit = true;
                 } else {
-                    // Hold pity at 249 if Admin temporarily has 0 Gold/Red prizes in stock so progress is never lost
+                    // Hold pity at 149 if Admin temporarily has 0 Gold/Red prizes in stock so progress is never lost
                     $pityCount = KP_WHEEL_PITY_THRESHOLD - 1;
                 }
             }
@@ -619,7 +619,7 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
                 $won = $prizes[$pickedIdx];
                 $stStock->execute([(int) $won['id']]);
                 if ($stStock->rowCount() !== 1) {
-                    // Fallback to miss if stock depleted concurrently; preserve 249 pity if this was a pity roll
+                    // Fallback to miss if stock depleted concurrently; preserve 149 pity if this was a pity roll
                     if ($isPityHit) {
                         $pityCount = KP_WHEEL_PITY_THRESHOLD - 1;
                     }
@@ -638,7 +638,7 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
                     $prizes[$pickedIdx]['stock'] = max(0, (int) $prizes[$pickedIdx]['stock'] - 1);
                 }
 
-                // Reset pity counter whenever player hits Gold or Red (naturally or via 250th guaranteed pity)
+                // Reset pity counter whenever player hits Gold or Red (naturally or via 150th guaranteed pity)
                 $wonRarity = (string) $won['rarity'];
                 if ($wonRarity === 'gold' || $wonRarity === 'red') {
                     $pityCount = 0;
@@ -650,7 +650,7 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
                 $rarityInfo = kp_wheel_rarities()[$wonRarity] ?? kp_wheel_rarities()['gray'];
                 $mailTitle = 'Thưởng Vòng Quay: ' . kp_mailbox_clean_text((string) $won['title'], 38);
                 $mailBody = 'Chúc mừng nhân vật ' . $char['charname'] . ' đã quay trúng [' . $rarityInfo['short'] . '] '
-                          . $won['title'] . ($isPityHit ? ' (Bảo hiểm mốc 250 lượt)' : '')
+                          . $won['title'] . ($isPityHit ? ' (Bảo hiểm mốc ' . KP_WHEEL_PITY_THRESHOLD . ' lượt)' : '')
                           . ' trên Vòng Quay May Mắn Web! Hãy nhận quà vào hành trang.';
                 $mailId = kp_mailbox_insert_for_char(
                     $db,

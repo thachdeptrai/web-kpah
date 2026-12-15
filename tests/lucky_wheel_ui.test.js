@@ -141,6 +141,8 @@ function makeEl(tag, id, canvasTexts) {
     costX10: 90,
     missPercent: 80,
     missUnits: 813000,
+    pityCount: 149,
+    pityTarget: 150,
     prizes: eighteenPrizes
   });
 
@@ -168,10 +170,10 @@ function makeEl(tag, id, canvasTexts) {
   mailBadge.textContent = '0';
   const pityBox = register('div', 'mw-pity-box');
   const pityCountEl = register('strong', 'mw-pity-count');
-  pityCountEl.textContent = '249';
+  pityCountEl.textContent = '149';
   const pityProgressEl = register('progress', 'mw-pity-progress');
-  pityProgressEl.value = 249;
-  pityProgressEl.max = 250;
+  pityProgressEl.value = 149;
+  pityProgressEl.max = 150;
   const pityRemainEl = register('p', 'mw-pity-remain');
   const statusEl = register('p', 'mw-status-line');
   const histEl = register('div', 'mw-history-list');
@@ -241,7 +243,7 @@ function makeEl(tag, id, canvasTexts) {
                   ok: true,
                   balance: 240 - (fetchCalls - 1) * 10,
                   pity_count: fetchCalls === 1 ? 0 : 1,
-                  pity_target: 250,
+                  pity_target: 150,
                   unclaimed_mail_count: fetchCalls,
                   next_token: (fetchCalls === 1 ? 'b' : 'c').repeat(32),
                   results: fetchCalls === 1
@@ -331,7 +333,7 @@ function makeEl(tag, id, canvasTexts) {
   assert.equal(pityCountEl.textContent, '0', 'Real pity hit resets pity counter UI to 0');
   assert.equal(pityProgressEl.value, 0, 'Native <progress> updates cleanly without inline style');
   const modalTexts = resultGrid.children.flatMap(c => c.children.flatMap(core => core.children.map(x => x.textContent))).join(' | ');
-  assert.ok(modalTexts.includes('BẢO HIỂM 250'), 'Result modal shows ★ BẢO HIỂM 250 badge on pity hit');
+  assert.ok(modalTexts.includes('BẢO HIỂM 150'), 'Result modal shows ★ BẢO HIỂM 150 badge on pity hit');
   assert.equal(fameEl.children.length, 1, 'Hall of Fame live prepend ONLY includes Gold/Red (excludes Purple)');
   assert.ok(fameEl.children[0].className.includes('mw-rarity-red'), 'Hall of Fame live entry is the Red win, not Purple');
   assert.ok(statusEl.textContent.includes('Hòm thư'));
@@ -370,7 +372,7 @@ function makeEl(tag, id, canvasTexts) {
   assert.equal(fameEl.children.length, fameBeforeDemo, 'Demo spin must NOT pollute server Hall of Fame');
   assert.equal(balEl.textContent, balBeforeDemo, 'Demo spin must NOT touch Point balance');
   assert.equal(mailBadge.textContent, badgeBeforeDemo, 'Demo spin must NOT touch mailbox count');
-  assert.equal(pityCountEl.textContent, pityBeforeDemo, 'Demo spin must NOT touch real 250-spin pity counter');
+  assert.equal(pityCountEl.textContent, pityBeforeDemo, 'Demo spin must NOT touch real 150-spin pity counter');
   assert.ok(resultTitle.textContent.includes('[Chơi thử]'), 'Demo modal clearly displays [Chơi thử]');
   assert.ok(resultKicker.className.includes('is-demo'), 'Demo kicker highlights demo mode');
   assert.equal(resultMailLink.hidden, true, 'Demo modal hides Xem Hòm Thư Web link');

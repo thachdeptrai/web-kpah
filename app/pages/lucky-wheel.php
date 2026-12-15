@@ -238,18 +238,21 @@ if ($isLoggedIn) {
                     </div>
                 </div>
 
-                <!-- 250-Spin Guaranteed Gold/Red Pity Progress Bar (Real Spins Only) -->
-                <?php $pityRemain = max(1, $pityTarget - $pityCount); ?>
+                <!-- 150-Spin Guaranteed Gold/Red Pity Progress Bar (Real Spins Only) -->
+                <?php
+                $pityDisplay = min($pityTarget, max(0, $pityCount));
+                $pityRemain = max(1, $pityTarget - $pityCount);
+                ?>
                 <div class="mw-pity-box<?= $isLoggedIn && $pityCount >= ($pityTarget - 10) ? ' is-near' : '' ?>" id="mw-pity-box" aria-label="Tiến độ bảo hiểm nổ hũ">
                     <div class="mw-pity-head">
                         <span class="mw-pity-title">★ BẢO HIỂM NỔ HŨ · ĐỦ <?= (int) $pityTarget ?> LƯỢT CHẮC CHẮN 100% VÀNG HOẶC ĐỎ</span>
                         <?php if ($isLoggedIn): ?>
-                            <span class="mw-pity-counter"><strong id="mw-pity-count"><?= (int) $pityCount ?></strong> / <span id="mw-pity-target"><?= (int) $pityTarget ?></span> lượt</span>
+                            <span class="mw-pity-counter"><strong id="mw-pity-count"><?= (int) $pityDisplay ?></strong> / <span id="mw-pity-target"><?= (int) $pityTarget ?></span> lượt</span>
                         <?php else: ?>
                             <span class="mw-pity-counter">Đăng nhập để tích lũy</span>
                         <?php endif; ?>
                     </div>
-                    <progress class="mw-pity-progress" id="mw-pity-progress" value="<?= $isLoggedIn ? (int) $pityCount : 0 ?>" max="<?= (int) $pityTarget ?>" aria-label="Số lượt quay thật đã tích lũy"></progress>
+                    <progress class="mw-pity-progress" id="mw-pity-progress" value="<?= $isLoggedIn ? (int) $pityDisplay : 0 ?>" max="<?= (int) $pityTarget ?>" aria-label="Số lượt quay thật đã tích lũy"></progress>
                     <p class="mw-pity-sub" id="mw-pity-remain">
                         <?php if ($isLoggedIn): ?>
                             Còn <b><?= (int) $pityRemain ?></b> lượt quay thật nữa chắc chắn trúng vật phẩm <b>Vàng</b> hoặc <b>Đỏ</b> (chơi thử không tính; tự đặt lại về 0 khi trúng Vàng/Đỏ).

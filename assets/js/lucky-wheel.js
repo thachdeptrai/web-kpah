@@ -815,11 +815,14 @@
     if (typeof data.pity_count === 'number') {
       var target = typeof data.pity_target === 'number' && data.pity_target > 0
         ? data.pity_target
-        : (typeof state.pityTarget === 'number' && state.pityTarget > 0 ? state.pityTarget : 250);
+        : (typeof state.pityTarget === 'number' && state.pityTarget > 0 ? state.pityTarget : 150);
       var cnt = Math.max(0, Math.min(target, Math.round(data.pity_count)));
+      state.pityTarget = target;
       state.pityCount = cnt;
       var pityCountEl = document.getElementById('mw-pity-count');
       if (pityCountEl) pityCountEl.textContent = String(cnt);
+      var pityTargetEl = document.getElementById('mw-pity-target');
+      if (pityTargetEl) pityTargetEl.textContent = String(target);
       var pityProg = document.getElementById('mw-pity-progress');
       if (pityProg) {
         pityProg.max = target;
@@ -939,7 +942,7 @@
       if (!isDemo && r.is_pity) {
         var pityBadge = document.createElement('span');
         pityBadge.className = 'mw-pity-badge';
-        pityBadge.textContent = '★ BẢO HIỂM 250';
+        pityBadge.textContent = '★ BẢO HIỂM ' + (typeof state.pityTarget === 'number' && state.pityTarget > 0 ? state.pityTarget : 150);
         core.appendChild(pityBadge);
       }
       if (r.icon_url) {
