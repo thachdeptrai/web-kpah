@@ -30,6 +30,11 @@ function kp_vnd_bonus_percent($set=null): int {
 function kp_vnd_with_lock(int $userId,callable $fn) {
     if($userId<1)throw new RuntimeException('Tài khoản không hợp lệ.');
     $db=kp_db();
+    try {
+        if (strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME)) === 'sqlite') {
+            return $fn($db);
+        }
+    } catch (Throwable $ignored) {}
     $key='kp_vnd_'.substr(hash('sha256',(string)$userId),0,40);
     $st=$db->prepare('SELECT GET_LOCK(?,8)');$st->execute([$key]);
     if((int)$st->fetchColumn()!==1)throw new RuntimeException('Tài khoản đang xử lý tiền, hãy thử lại.');
@@ -126,52 +131,129 @@ function kp_vnd_credit(int $userId,string $kind,string $ref,int $base,int $bonus
 }
 function kp_vnd_exchange(int $userId,int $charId,string $currency,int $amount,string $token): array {
     $pkg=kp_card_packages();
-    if($charId<1 || !isset($pkg[$amount][$currency]) || !preg_match('/^[a-f0-9]{32}$/D',$token))
+    if($charId<1 || !in_array($currency,['luong','luonglock'],true) || !isset($pkg[$amount][$currency]) || !preg_match('/^[a-f0-9]{32}$/D',$token))
         throw new RuntimeException('Mốc đổi hoặc nhân vật không hợp lệ.');
     return kp_vnd_with_lock($userId,function(PDO $db)use($userId,$charId,$currency,$amount,$token,$pkg){
-        $path=kp_vnd_record_path('exchange',$token);
+        $journalRef=substr(hash('sha256','kp_vnd_ex:'.$userId.':'.$token),0,32);
+        $path=kp_vnd_record_path('exchange',$journalRef);
         $old=kp_topup_read_file($path);
         if($old!==null){
             if((int)($old['user_id']??0)!==$userId)
                 throw new RuntimeException('Yêu cầu đổi mốc không thuộc tài khoản.');
-            return ['id'=>$token,'status'=>$old['status']];
+            return [
+                'id'=>$token,
+                'status'=>(string)($old['status']??'needs_review'),
+                'mail_id'=>(int)($old['mail_id']??0),
+                'char_name'=>(string)($old['char_name']??''),
+                'units'=>(int)($old['units']??0),
+                'currency'=>(string)($old['currency']??$currency),
+                'replayed'=>true,
+            ];
         }
-        $st=$db->prepare('SELECT id,username FROM team_user WHERE id=? AND ban=0');
+        $st=$db->prepare('SELECT id,username FROM team_user WHERE id=? AND ban=0 LIMIT 1');
         $st->execute([$userId]);$acc=$st->fetch(PDO::FETCH_ASSOC);
-        if(!$acc)throw new RuntimeException('Tài khoản không tồn tại.');
-        $st=$db->prepare('SELECT id FROM tob_char WHERE id=? AND userId=? AND del=1 AND ban=0 LIMIT 1');
-        $st->execute([$charId,$userId]);
-        if(!$st->fetchColumn())throw new RuntimeException('Nhân vật nhận không hợp lệ.');
+        if(!$acc)throw new RuntimeException('Tài khoản không tồn tại hoặc đang bị khóa.');
+        $st=$db->prepare('SELECT id,charname FROM tob_char WHERE id=? AND userId=? AND del=1 AND ban=0 LIMIT 1');
+        $st->execute([$charId,$userId]);$char=$st->fetch(PDO::FETCH_ASSOC);
+        if(!$char)throw new RuntimeException('Nhân vật nhận không hợp lệ.');
+        $charName=(string)$char['charname'];
         $before=kp_vnd_current($db,$userId);
         if($before<$amount)throw new RuntimeException('Ví VNĐ không đủ để đổi mốc.');
         $units=(int)$pkg[$amount][$currency];
+
+        // Verify kpah_mail is available BEFORE mutating MyISAM team_user.vnd.
+        require_once __DIR__.'/mailbox.php';
+        kp_mailbox_ensure_tables($db);
+
         $record=['id'=>$token,'user_id'=>$userId,'username'=>$acc['username'],
-          'char_id'=>$charId,'currency'=>$currency,'amount_vnd'=>$amount,'units'=>$units,
+          'char_id'=>$charId,'char_name'=>$charName,'currency'=>$currency,
+          'amount_vnd'=>$amount,'units'=>$units,'delivery_mode'=>'mailbox','mail_id'=>0,
           'balance_before'=>$before,'balance_after'=>$before-$amount,
           'status'=>'prepared','created_at'=>time()];
         kp_topup_write_file($path,$record);
+        $debitedRows=0;
         try{
-            $st=$db->prepare('UPDATE team_user SET vnd=? WHERE id=? AND vnd=? AND ban=0');
-            $st->execute([$before-$amount,$userId,$before]);
-            if($st->rowCount()!==1)throw new RuntimeException('Ví đã thay đổi, không được trừ lại.');
-            $record['status']='granting';
-            kp_topup_write_file($path,$record);
+            $st=$db->prepare('UPDATE team_user SET vnd=? WHERE id=? AND COALESCE(vnd,0)=? AND ban=0');
+            $st->bindValue(1,$before-$amount,PDO::PARAM_INT);
+            $st->bindValue(2,$userId,PDO::PARAM_INT);
+            $st->bindValue(3,$before,PDO::PARAM_INT);
+            $st->execute();
+            $debitedRows=$st->rowCount();
         }catch(Throwable $e){
             kp_log('vnd exchange debit uncertain '.$token,$e);
-            throw new RuntimeException('Trạng thái trừ VNĐ chưa rõ. Hãy yêu cầu đối soát, không thử lại.');
-        }
-        try{
-            require_once __DIR__.'/bank_payos.php';
-            kp_bank_direct_grant(['char_id'=>$charId,'user_id'=>$userId,
-                'username'=>$acc['username'],'currency'=>$currency,'units'=>$units]);
-            $record['status']='completed';$record['completed_at']=time();
-            kp_topup_write_file($path,$record);
-            return ['id'=>$token,'status'=>'completed'];
-        }catch(Throwable $e){
-            kp_log('vnd exchange grant uncertain '.$token,$e);
             $record['status']='needs_review';
             try{kp_topup_write_file($path,$record);}catch(Throwable $ignored){}
-            return ['id'=>$token,'status'=>'needs_review'];
+            throw new RuntimeException('Trạng thái trừ VNĐ chưa rõ. Hãy yêu cầu đối soát, không thử lại.');
+        }
+        if($debitedRows!==1){
+            $record['status']='failed';
+            try{kp_topup_write_file($path,$record);}catch(Throwable $ignored){}
+            throw new RuntimeException('Số dư ví vừa thay đổi hoặc tài khoản không hợp lệ. Giao dịch đã hủy an toàn, chưa trừ tiền.');
+        }
+        $record['status']='granting';
+        kp_topup_write_file($path,$record);
+        try{
+            $label=$currency==='luong'?'Lượng mở':'Lượng khóa';
+            $shortId=strtoupper(substr($token,0,10));
+            $mailTitle='Đổi Ví VNĐ: +'.number_format($units,0,',','.').' '.$label;
+            $mailBody='Đổi thành công '.number_format($amount,0,',','.').'đ từ Ví VNĐ sang '
+                .number_format($units,0,',','.').' '.$label.' (Mã #'.$shortId.'). '
+                .'Vào game gõ /thu hoặc mở Bản thân -> Khác -> Hòm thư để nhận ngay!';
+            $reward=[
+                'xu'=>0,
+                'luong'=>$currency==='luong'?$units:0,
+                'luong_lock'=>$currency==='luonglock'?$units:0,
+            ];
+            // Paid Lượng delivered to mailbox never expires (expireDays = 0).
+            $mailId=kp_mailbox_insert_for_char(
+                $db,KP_MAIL_TYPE_SYSTEM,'Ví VNĐ',$charId,$charName,
+                $mailTitle,$mailBody,$reward,0
+            );
+            $record['mail_id']=$mailId;
+            $record['status']='completed';
+            $record['completed_at']=time();
+            kp_topup_write_file($path,$record);
+            try{
+                if(is_file(__DIR__.'/user_center.php')){
+                    require_once __DIR__.'/user_center.php';
+                    if(function_exists('kp_center_notify')){
+                        kp_center_notify(
+                            $userId,
+                            'Đổi thành công '.number_format($units,0,',','.').' '.$label,
+                            'Đã trừ '.number_format($amount,0,',','.').'đ Ví VNĐ và gửi vào Hòm thư nhân vật '.$charName.' (thư #'.$mailId.'). Vào game gõ /thu để nhận!',
+                            'payment',
+                            '/hom-thu'
+                        );
+                    }
+                }
+            }catch(Throwable $ignored){}
+            return [
+                'id'=>$token,
+                'status'=>'completed',
+                'mail_id'=>$mailId,
+                'char_name'=>$charName,
+                'units'=>$units,
+                'currency'=>$currency,
+                'replayed'=>false,
+            ];
+        }catch(Throwable $e){
+            kp_log('vnd exchange mailbox delivery failed '.$token,$e);
+            $record['status']='needs_review';
+            try{kp_topup_write_file($path,$record);}catch(Throwable $ignored){}
+            try{
+                if(is_file(__DIR__.'/user_center.php')){
+                    require_once __DIR__.'/user_center.php';
+                    if(function_exists('kp_admin_notify')){
+                        kp_admin_notify(
+                            'Đổi Ví VNĐ #'.strtoupper(substr($token,0,10)).' cần đối soát',
+                            'Tài khoản '.$acc['username'].' đã trừ '.number_format($amount,0,',','.').'đ nhưng lỗi gửi Hòm thư kpah_mail.',
+                            'payment',
+                            '/quan-tri/doi-soat'
+                        );
+                    }
+                }
+            }catch(Throwable $ignored){}
+            return ['id'=>$token,'status'=>'needs_review','mail_id'=>0,'char_name'=>$charName,'units'=>$units,'currency'=>$currency,'replayed'=>false];
         }
     });
 }
