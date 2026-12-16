@@ -2,16 +2,44 @@
 require __DIR__.'/../includes/bootstrap.php'; require_once __DIR__.'/../includes/game_downloads.php'; require_once __DIR__.'/../includes/giftcodes.php'; require_once __DIR__.'/../includes/public_landing.php';
 kp_send_security_headers(true); header('Content-Type: text/html; charset=utf-8'); $codes=[]; try{$codes=kp_giftcode_public_list(kp_db(),6);}catch(Throwable $e){kp_log('không tải được tin giftcode',$e);} $catalog=kp_game_download_catalog(); $ready=0; foreach($catalog as $release){if(!empty($release['enabled']))$ready++;}
 $items=[['violet','CỘNG ĐỒNG','Thông báo trong nhóm Zalo','Theo dõi nhóm để xem thông báo và trao đổi với người chơi.','/cong-dong'],['cyan','BẢN TẢI',$ready>0?$ready.' nền tảng đang mở tải':'Chưa có bản tải','Xem bản cài đặt dành cho Android, Windows, Java và iOS.','/tai-game'],['rose','GIFTCODE',$codes?count($codes).' giftcode công khai':'Chưa có giftcode công khai',$codes?'Xem phần thưởng, số lượt còn lại và sao chép mã.':'Kiểm tra lại danh sách khi có thông báo phát mã.','/giftcode']];
-kp_public_page_start('Tin tức','news','Tin nổi bật và cập nhật mới nhất từ NGHIỆN KPAH.'); kp_public_page_hero('TIN TỨC','Thông tin & <em>cập nhật</em>','Theo dõi sự kiện, bản tải, giftcode và thông báo cộng đồng.','◉');
+kp_public_page_start('Tin tức','news','Tin nổi bật và cập nhật mới nhất từ NGHIỆN KPAH.'); kp_public_page_hero('TIN TỨC','Thông tin & <em>cập nhật</em>','Theo dõi sự kiện, Shop Combo, bản tải, giftcode và thông báo cộng đồng.','◉');
 ?>
-<section class="lp-section lp-inner-content ls108-section kp-pinned-section" id="thong-bao-cap-nhat" aria-labelledby="pinned-update-title">
+<section class="lp-section lp-inner-content ls108-section kp-pinned-section" id="shop-combo" aria-labelledby="pinned-shop-title">
 <div class="lp-container"><article class="ls108-article kp-pinned-article">
 <header class="ls108-hero kp-pinned-hero">
-<div class="ls108-intro"><span class="lp-section-kicker kp-pinned-kicker">GHIM ĐẦU TRANG · THÔNG BÁO QUAN TRỌNG · NGHIỆN KPAH</span>
+<div class="ls108-intro"><span class="lp-section-kicker kp-pinned-kicker">GHIM ĐẦU TRANG · SHOP COMBO GIÁ RẺ · NGHIỆN KPAH</span>
+<h2 id="pinned-shop-title">Ra mắt Shop Combo giá rẻ — Đồ gắn sẵn chỉ số, gửi thẳng Hòm thư</h2>
+<p>Chào anh em NGHIỆN KPAH! Hệ thống <strong>Shop Combo giá rẻ</strong> chính thức mở bán ngay trên website: mua trực tiếp bằng <strong>Ví VNĐ</strong> tài khoản chính, ưu đãi giảm giá <strong>% OFF</strong> công khai từng gói và nhận toàn bộ vật phẩm ngay trong <strong>Hòm thư nhân vật (/thu)</strong> mà không cần thoát game.</p>
+<div class="kp-pinned-actions"><a class="lp-inline-link" href="/shop-combo">Mở Shop Combo ngay ↗</a><a class="lp-inline-link" href="#pinned-shop-body">Xem hướng dẫn chi tiết ↓</a></div></div>
+<div class="ls108-emblem kp-pinned-emblem" aria-hidden="true"><strong>GHIM</strong><span>SHOP COMBO</span></div>
+</header>
+<div class="ls108-stats kp-pinned-stats"><div><strong>Giảm giá % OFF</strong><span>Hiển thị rõ giá gốc &amp; mức tiết kiệm</span></div><div><strong>Đồ gắn sẵn chỉ số</strong><span>Trang bị · Vật phẩm · Ngọc · Xu/Lượng</span></div><div><strong>Nhận qua /thu</strong><span>Không cần thoát game · Thư không hết hạn</span></div></div>
+<div class="ls108-body" id="pinned-shop-body">
+<h3>01. Trong mỗi gói Shop Combo có gì?</h3>
+<ul class="ls108-steps">
+<li><strong>Minh bạch toàn bộ vật phẩm &amp; hình ảnh:</strong> Mỗi gói hiển thị đầy đủ hình ảnh vật phẩm, số lượng, trạng thái khóa/mở, hạn dùng cùng toàn bộ <strong>dòng chỉ số gắn sẵn</strong> trước khi anh em quyết định mua.</li>
+<li><strong>Đa dạng loại quà chuẩn hòm thư game:</strong> Hỗ trợ trang bị gắn sẵn option tùy chỉnh, vật phẩm (Potion), Ngọc cùng Xu, Lượng và Lượng khóa đi kèm.</li>
+<li><strong>Ưu đãi % OFF &amp; giới hạn lượt mua công bằng:</strong> Các gói giảm giá đều công khai giá gốc, phần trăm giảm và số lượt tối đa mỗi tài khoản (nếu có giới hạn).</li>
+</ul>
+
+<h3>02. Cách mua combo &amp; nhận quà trong game</h3>
+<ol class="ls108-steps">
+<li>Đăng nhập tài khoản web và chuẩn bị số dư trong <a href="/vi-vnd">Ví VNĐ</a> (có thể nạp nhanh qua <a href="/nap-ngan-hang">VietQR ngân hàng</a> hoặc <a href="/nap-the">thẻ cào</a>).</li>
+<li>Truy cập <a href="/shop-combo">Shop Combo giá rẻ</a>, xem kỹ chi tiết từng vật phẩm &amp; chỉ số trong gói, chọn đúng <strong>nhân vật nhận quà</strong> rồi bấm xác nhận mua.</li>
+<li>Hệ thống trừ trực tiếp số dư Ví VNĐ và gửi quà ngay vào <strong>Hòm thư nhân vật</strong> (có thể kiểm tra ngay trên web tại <a href="/hom-thu">Hòm thư nhân vật</a>).</li>
+<li>Vào game gõ lệnh <strong>/thu</strong> (hoặc mở <b>Bản thân → Khác → Hòm thư</b>) để nhận đồ và tiền tệ trực tiếp vào hành trang ngay cả khi đang online.</li>
+</ol>
+
+<div class="ls108-note"><strong>Cập nhật tiện ích Ví VNĐ:</strong> Tính năng <a href="/vi-vnd">Đổi VNĐ lấy Lượng mở / Lượng khóa</a> hiện cũng đã chuyển sang gửi thẳng vào <strong>Hòm thư nhân vật (/thu)</strong>, giúp anh em đổi Lượng nhận ngay trong game mà <strong>không cần thoát game</strong>. Thư quà mua bằng VNĐ có thời hạn <strong>vĩnh viễn</strong> cho tới khi anh em bấm nhận.</div>
+</div></article></div></section>
+<section class="lp-section lp-inner-content ls108-section" id="thong-bao-cap-nhat" aria-labelledby="pinned-update-title">
+<div class="lp-container"><article class="ls108-article">
+<header class="ls108-hero">
+<div class="ls108-intro"><span class="lp-section-kicker">THÔNG BÁO QUAN TRỌNG · NGHIỆN KPAH</span>
 <h2 id="pinned-update-title">Cập nhật hệ thống bảo vệ, giao diện, sự kiện &amp; chính sách Mod</h2>
 <p>Chào toàn thể anh em NGHIỆN KPAH. Để sân chơi ngày càng ổn định, mượt mà và công bằng hơn cho tất cả mọi người, máy chủ triển khai đợt nâng cấp toàn diện về hệ thống bảo vệ, giao diện, sửa lỗi hiển thị trên bản Mod mới, sự kiện Noel cùng quy định rõ ràng giữa Mod mới và Mod cũ.</p>
 <div class="kp-pinned-actions"><a class="lp-inline-link" href="#pinned-update-body">Đọc chi tiết thông báo ↓</a><a class="lp-inline-link" href="/tai-game">Tải bản chính thức ↗</a></div></div>
-<div class="ls108-emblem kp-pinned-emblem" aria-hidden="true"><strong>GHIM</strong><span>THÔNG BÁO MỚI</span></div>
+<div class="ls108-emblem" aria-hidden="true"><strong>MOD</strong><span>THÔNG BÁO</span></div>
 </header>
 <div class="ls108-stats kp-pinned-stats"><div><strong>Bảo vệ sân chơi</strong><span>Kiểm tra bản sạch &amp; Anti-VPN</span></div><div><strong>Giao diện &amp; Sự kiện</strong><span>Cây Thông Noel &amp; 3 Thú Cưỡi Mới</span></div><div><strong>Chính sách Mod</strong><span>Mod mới cập nhật liên tục · Mod cũ giữ nguyên</span></div></div>
 <div class="ls108-body" id="pinned-update-body">

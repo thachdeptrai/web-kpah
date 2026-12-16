@@ -30,7 +30,7 @@ kp_player_head('Tổng quan tài khoản','home',$user);
             <span><?= $registeredAt!==''?'Tham gia '.kp_e($registeredAt):'Chiến hữu KPAH' ?></span>
         </div>
         <div class="portal-hero-buttons">
-            <a href="/vong-quay" class="portal-primary">Vòng quay may mắn <span aria-hidden="true">↗</span></a>
+            <a href="/shop-combo" class="portal-primary">Shop Combo giá rẻ <span aria-hidden="true">↗</span></a>
             <a href="/hom-thu" class="portal-secondary">Hòm thư nhân vật <span aria-hidden="true">↗</span></a>
             <a href="/vi-vnd" class="portal-secondary">Ví VNĐ & đổi mốc <span aria-hidden="true">↗</span></a>
         </div>

@@ -48,4 +48,6 @@ $featuredPos=strpos($home,'class="home-featured-news"');
 landing_assert($featuredPos!==false && $featuredPos<strpos($home,'class="home-stats"'),'featured news appears before community statistics');
 landing_assert(strpos($home,'class="home-featured-event" href="/tin-tuc#108-luong-son-bac"')!==false,'entire featured event links to guide');
 landing_assert(strpos($home,'Xem hướng dẫn')!==false,'featured event has clear call to action');
+landing_assert(strpos($home,'class="home-featured-event home-featured-pinned" href="/tin-tuc#shop-combo"')!==false && strpos($news,'id="shop-combo"')!==false,'Shop Combo news is pinned at top of home and news pages');
+landing_assert(strpos($home,'class="home-featured-event" href="/vong-quay"')===false,'VQMM card is unpinned from home featured news');
 echo "PASS: public landing page split\n";

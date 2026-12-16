@@ -13,8 +13,8 @@ try{
     try{$heroes=array_slice(kp_rankings_fetch('strength'),0,5);}catch(Throwable $e){$metric='Cấp độ';$heroes=array_slice(kp_rankings_fetch('level'),0,5);}
 }catch(Throwable $e){kp_log('không tải được dữ liệu động trang chủ',$e);}
 $events = [
-    ['/vong-quay', 'Vòng quay may mắn 5 bậc màu', 'Dùng Point săn thưởng Xám · Lục · Tím · Vàng · Đỏ gửi thẳng Hòm thư', 'HOT'],
-    ['/tin-tuc#thong-bao-cap-nhat', 'Thông báo cập nhật & chính sách Mod', 'Bảo vệ sân chơi, Anti-VPN, sửa lỗi Mod mới & sự kiện Noel', 'GHIM'],
+    ['/shop-combo', 'Shop Combo giá rẻ · Ưu đãi % OFF', 'Trang bị gắn sẵn chỉ số, vật phẩm & ngọc — trừ Ví VNĐ, gửi thẳng Hòm thư (/thu)', 'GHIM'],
+    ['/tin-tuc#thong-bao-cap-nhat', 'Thông báo cập nhật & chính sách Mod', 'Bảo vệ sân chơi, Anti-VPN, sửa lỗi Mod mới & sự kiện Noel', 'HOT'],
     ['/tin-tuc#108-luong-son-bac', 'Truy bắt 108 Lương Sơn Bạc', '19h Chủ nhật · 108 bot · Lượng, Xu và Ấn Hắc Thị', 'EV'],
     ['/tin-tuc', 'Tin tức & thông báo', 'Bản tải, giftcode và kênh thông báo', '01'],
     ['/tai-game', 'Tải game', 'Android, Windows, Java và iOS', '02'],
@@ -30,7 +30,7 @@ kp_public_page_start('Trang chủ','home','NGHIỆN KPAH — cổng thông tin, 
             <p>Khí Phách Anh Hùng · Cộng đồng NGHIỆN KPAH</p>
             <div class="home-actions">
                 <a class="home-button home-button-primary" href="/tai-game">Tải game ngay <span aria-hidden="true">↓</span></a>
-                <a class="home-button home-button-white" href="/vong-quay">Vòng quay may mắn <span aria-hidden="true">✦</span></a>
+                <a class="home-button home-button-white" href="/shop-combo">Shop Combo giá rẻ <span aria-hidden="true">✦</span></a>
                 <a class="home-button home-button-white" href="<?= !empty($_SESSION['kp_user_id']) ? '/tai-khoan' : '/dang-ky' ?>"><?= !empty($_SESSION['kp_user_id']) ? 'Vào tài khoản' : 'Tạo tài khoản' ?> <span aria-hidden="true">↗</span></a>
             </div>
             <a class="home-explore" href="#kham-pha">Tiện ích người chơi <span aria-hidden="true">↓</span></a>
@@ -42,10 +42,19 @@ kp_public_page_start('Trang chủ','home','NGHIỆN KPAH — cổng thông tin, 
     <div class="lp-container">
         <section class="home-featured-news" aria-labelledby="home-featured-title">
             <div class="home-featured-heading"><h2 id="home-featured-title">Tin tức <em>nổi bật</em></h2><a class="home-text-link" href="/tin-tuc">Tất cả tin tức <span aria-hidden="true">↗</span></a></div>
-            <a class="home-featured-event home-featured-pinned" href="/tin-tuc#thong-bao-cap-nhat">
-                <span class="home-featured-emblem home-featured-emblem--pinned" aria-hidden="true"><strong>GHIM</strong><small>CẬP NHẬT</small></span>
+            <a class="home-featured-event home-featured-pinned" href="/tin-tuc#shop-combo">
+                <span class="home-featured-emblem home-featured-emblem--pinned" aria-hidden="true"><strong>SHOP</strong><small>COMBO</small></span>
                 <div class="home-featured-copy">
-                    <span class="home-featured-label home-featured-label--pinned"><i aria-hidden="true"></i> GHIM ĐẦU TRANG · THÔNG BÁO QUAN TRỌNG</span>
+                    <span class="home-featured-label home-featured-label--pinned"><i aria-hidden="true"></i> GHIM ĐẦU TRANG · SHOP COMBO GIÁ RẺ</span>
+                    <h3>Ra mắt Shop Combo giá rẻ — Đồ gắn sẵn chỉ số, gửi thẳng Hòm thư</h3>
+                    <p>Ưu đãi giảm giá % OFF trực tiếp trên từng gói trang bị, vật phẩm, ngọc, Xu/Lượng. Trừ thẳng Ví VNĐ, nhận ngay qua lệnh /thu mà không cần thoát game.</p>
+                </div>
+                <span class="home-featured-cta">Xem chi tiết <span aria-hidden="true">↗</span></span>
+            </a>
+            <a class="home-featured-event" href="/tin-tuc#thong-bao-cap-nhat">
+                <span class="home-featured-emblem" aria-hidden="true"><strong>MOD</strong><small>CẬP NHẬT</small></span>
+                <div class="home-featured-copy">
+                    <span class="home-featured-label"><i aria-hidden="true"></i> THÔNG BÁO QUAN TRỌNG</span>
                     <h3>Cập nhật hệ thống bảo vệ, giao diện, sự kiện &amp; chính sách Mod</h3>
                     <p>Kiểm tra bản sạch, Anti-VPN, cảnh báo Mod lạ/Tool/Crack, sửa lỗi hiển thị Mod mới, sự kiện Noel &amp; quy định Mod mới / Mod cũ.</p>
                 </div>
@@ -59,15 +68,6 @@ kp_public_page_start('Trang chủ','home','NGHIỆN KPAH — cổng thông tin, 
                     <p>19:00 Chủ nhật – 00:00 thứ Hai · Săn 108 bot, nhận Lượng, Lượng khóa, Xu và cơ hội nhận Ấn Hắc Thị.</p>
                 </div>
                 <span class="home-featured-cta">Xem hướng dẫn <span aria-hidden="true">↗</span></span>
-            </a>
-            <a class="home-featured-event" href="/vong-quay">
-                <span class="home-featured-emblem" aria-hidden="true"><strong>VQ</strong><small>KHO BÁU</small></span>
-                <div class="home-featured-copy">
-                    <span class="home-featured-label"><i aria-hidden="true"></i> TIỆN ÍCH MỚI · HÒM THƯ &amp; VÒNG QUAY</span>
-                    <h3>Vòng Quay May Mắn 5 bậc độ hiếm</h3>
-                    <p>Chọn tự do 3 giao diện bàn quay (Ma Trận RPG, Bánh Xe Tròn, Dải Trượt Gacha) — quà trúng chuyển thẳng vào Hòm thư nhân vật.</p>
-                </div>
-                <span class="home-featured-cta">Xem giải thưởng <span aria-hidden="true">↗</span></span>
             </a>
         </section>
 
@@ -141,7 +141,7 @@ kp_public_page_start('Trang chủ','home','NGHIỆN KPAH — cổng thông tin, 
         <nav class="home-shortcuts" aria-label="Tiện ích nhanh">
             <span>Truy cập nhanh</span>
             <a href="/tai-game">Tải game <b aria-hidden="true">↓</b></a>
-            <a href="/vong-quay">Vòng quay may mắn <b aria-hidden="true">✦</b></a>
+            <a href="/shop-combo">Shop Combo <b aria-hidden="true">✦</b></a>
             <a href="/giftcode">Nhận giftcode <b aria-hidden="true">↗</b></a>
             <a href="/nap-the">Nạp thẻ <b aria-hidden="true">↗</b></a>
             <a href="/dang-nhap">Đăng nhập <b aria-hidden="true">↗</b></a>
