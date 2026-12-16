@@ -63,6 +63,7 @@ return [
         '/quan-tri/hom-thu' => ['file' => 'app/admin/mailbox.php', 'scope' => 'admin', 'redirect_legacy' => true],
         '/quan-tri/shop-combo' => ['file' => 'app/admin/combo-shop.php', 'scope' => 'admin', 'redirect_legacy' => true],
         '/api/lucky-wheel-spin' => ['file' => 'app/api/lucky-wheel-spin.php', 'scope' => 'player', 'redirect_legacy' => false],
+        '/api/lucky-wheel-buy-ticket' => ['file' => 'app/api/lucky-wheel-buy-ticket.php', 'scope' => 'player', 'redirect_legacy' => false],
         '/api/logout' => ['file' => 'app/api/logout.php', 'scope' => 'player', 'redirect_legacy' => false],
         '/api/forgot-password' => ['file' => 'app/api/forgot-password.php', 'scope' => 'player', 'redirect_legacy' => false],
         '/api/verify-email-code' => ['file' => 'app/api/verify-email-code.php', 'scope' => 'player', 'redirect_legacy' => false],

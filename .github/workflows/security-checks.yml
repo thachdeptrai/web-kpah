@@ -20,12 +20,17 @@ on:
       - 'tests/combo_shop_smoke.php'
       - 'tests/vnd_exchange_mailbox_smoke.php'
       - 'tests/ban_reasons_smoke.php'
+      - 'tests/lucky_wheel_mailbox_smoke.php'
+      - 'tests/lucky_wheel_tickets_smoke.php'
       - 'assets/js/admin-giftcode-builder.js'
       - 'assets/js/admin-combo-builder.js'
       - 'assets/js/combo-shop.js'
+      - 'assets/js/lucky-wheel.js'
+      - 'assets/js/admin-reward-picker.js'
       - 'assets/css/giftcodes.css'
       - 'app/pages/game-download.php'
       - 'app/pages/combo-shop.php'
+      - 'app/pages/lucky-wheel.php'
       - 'config/routes.php'
       - '.htaccess'
       - '.github/workflows/security-checks.yml'
@@ -48,12 +53,17 @@ on:
       - 'tests/combo_shop_smoke.php'
       - 'tests/vnd_exchange_mailbox_smoke.php'
       - 'tests/ban_reasons_smoke.php'
+      - 'tests/lucky_wheel_mailbox_smoke.php'
+      - 'tests/lucky_wheel_tickets_smoke.php'
       - 'assets/js/admin-giftcode-builder.js'
       - 'assets/js/admin-combo-builder.js'
       - 'assets/js/combo-shop.js'
+      - 'assets/js/lucky-wheel.js'
+      - 'assets/js/admin-reward-picker.js'
       - 'assets/css/giftcodes.css'
       - 'app/pages/game-download.php'
       - 'app/pages/combo-shop.php'
+      - 'app/pages/lucky-wheel.php'
       - 'config/routes.php'
       - '.htaccess'
       - '.github/workflows/security-checks.yml'
@@ -106,6 +116,10 @@ jobs:
         run: php tests/vnd_exchange_mailbox_smoke.php
       - name: Admin ban reason viewer smoke tests
         run: php tests/ban_reasons_smoke.php
+      - name: Lucky Wheel and Web Mailbox smoke tests
+        run: php tests/lucky_wheel_mailbox_smoke.php
+      - name: Lucky Wheel Spin Tickets, Soft/Hard Pity and MyISAM safety smoke tests
+        run: php tests/lucky_wheel_tickets_smoke.php
       - name: Guard public checkout of secret files
         shell: bash
         run: |

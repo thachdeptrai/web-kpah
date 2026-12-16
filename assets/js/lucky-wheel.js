@@ -14,6 +14,7 @@
 
   var audio = createWheelAudioController();
   bindSoundToggle(audio);
+  bindTicketShopModal();
 
   var prizes = Array.isArray(state.prizes) ? state.prizes : [];
   if (!prizes.length) {
@@ -218,7 +219,8 @@
       return s.title + ' (' + formatPct(s.percent) + '%)';
     }
     var stockInfo = s.inStock === false ? ' · ĐÃ HẾT QUÀ' : (typeof s.stock === 'number' ? (' · Còn ' + s.stock) : '');
-    return '[' + s.rarityLabel + '] ' + s.title + ' · Tỉ lệ: ' + formatPct(s.percent) + '%' + stockInfo;
+    var attrInfo = Array.isArray(s.attrLabels) && s.attrLabels.length ? (' · ' + s.attrLabels.join(', ')) : '';
+    return '[' + s.rarityLabel + '] ' + s.title + ' · Tỉ lệ: ' + formatPct(s.percent) + '%' + stockInfo + attrInfo;
   }
 
   function formatPct(val) {
@@ -240,7 +242,7 @@
     var center = document.createElement('div');
     center.className = 'mw-matrix-center';
     var centerStrong = document.createElement('strong');
-    centerStrong.textContent = 'KHO BÁU KPAH (' + prizes.length + ' PHẦN THƯỞNG)';
+    centerStrong.textContent = (state.pool === 'ticket' ? 'VÒNG VÉ QUAY' : 'KHO BÁU KPAH') + ' (' + prizes.length + ' PHẦN THƯỞNG)';
     var centerSmall = document.createElement('small');
     centerSmall.textContent = '5 Bậc Viền Độ Hiếm · Quà gửi thẳng Hòm Thư';
     center.appendChild(centerStrong);
@@ -617,6 +619,7 @@
       credentials: 'same-origin',
       body: JSON.stringify({
         csrf: state.csrf,
+        pool: state.pool || 'point',
         char_id: charId,
         spin_count: spinCount,
         request_token: state.requestToken
@@ -666,7 +669,8 @@
       })
       .catch(function () {
         // Keep the same requestToken so retrying is idempotent and cannot double-charge!
-        setBusy(false, 'Mất kết nối mạng tạm thời. Nhấn Quay lại để kiểm tra kết quả an toàn (không trừ trùng Point).');
+        var unit = state.unitLabel || 'Point';
+        setBusy(false, 'Mất kết nối mạng tạm thời. Nhấn Quay lại để kiểm tra kết quả an toàn (không trừ trùng ' + unit + ').');
       });
   }
 
@@ -804,21 +808,35 @@
   }
 
   function updateWalletAndBadges(data) {
-    var balEl = document.getElementById('mw-point-balance');
-    if (balEl && typeof data.balance === 'number') {
-      balEl.textContent = formatNumber(data.balance);
+    var activePool = data.pool || state.pool || 'point';
+    if (typeof data.balance === 'number') {
+      if (activePool === 'ticket') {
+        var tkEl = document.getElementById('mw-ticket-balance');
+        if (tkEl) tkEl.textContent = formatNumber(data.balance);
+        var tkShopEl = document.getElementById('mw-shop-ticket-balance');
+        if (tkShopEl) tkShopEl.textContent = formatNumber(data.balance) + ' vé';
+      } else {
+        var balEl = document.getElementById('mw-point-balance');
+        if (balEl) balEl.textContent = formatNumber(data.balance);
+      }
     }
     var mailBadge = document.getElementById('mw-mail-badge');
     if (mailBadge && typeof data.unclaimed_mail_count === 'number') {
       mailBadge.textContent = String(data.unclaimed_mail_count);
     }
     if (typeof data.pity_count === 'number') {
+      var mode = data.pity_mode || state.pityMode || (activePool === 'ticket' ? 'red_only' : 'gold_or_red');
       var target = typeof data.pity_target === 'number' && data.pity_target > 0
         ? data.pity_target
         : (typeof state.pityTarget === 'number' && state.pityTarget > 0 ? state.pityTarget : 150);
+      var softStart = typeof data.soft_pity_start === 'number' ? data.soft_pity_start : (state.softPityStart || 0);
+      var softStepBp = typeof data.soft_pity_step_bp === 'number' ? data.soft_pity_step_bp : (state.softPityStepBp || 0);
       var cnt = Math.max(0, Math.min(target, Math.round(data.pity_count)));
+      state.pityMode = mode;
       state.pityTarget = target;
       state.pityCount = cnt;
+      state.softPityStart = softStart;
+      state.softPityStepBp = softStepBp;
       var pityCountEl = document.getElementById('mw-pity-count');
       if (pityCountEl) pityCountEl.textContent = String(cnt);
       var pityTargetEl = document.getElementById('mw-pity-target');
@@ -828,12 +846,18 @@
         pityProg.max = target;
         pityProg.value = cnt;
       }
+      var inSoft = softStart > 0 && softStepBp > 0 && (cnt + 1) >= softStart;
       var pityBox = document.getElementById('mw-pity-box');
-      if (pityBox) pityBox.classList.toggle('is-near', cnt >= target - 10);
+      if (pityBox) pityBox.classList.toggle('is-near', cnt >= target - 10 || inSoft);
       var pityRemainEl = document.getElementById('mw-pity-remain');
       if (pityRemainEl) {
         var rem = Math.max(1, target - cnt);
-        pityRemainEl.textContent = 'Còn ' + rem + ' lượt quay thật nữa chắc chắn trúng vật phẩm Vàng hoặc Đỏ (chơi thử không tính; tự đặt lại về 0 khi trúng Vàng/Đỏ).';
+        if (mode === 'red_only') {
+          var softHint = inSoft ? (' · Đang trong vùng tăng tỉ lệ Đỏ (+' + formatPct(((cnt + 1) - softStart + 1) * softStepBp / 100) + '%)!') : '';
+          pityRemainEl.textContent = 'Còn ' + rem + ' lượt quay thật nữa chắc chắn trúng vật phẩm Đỏ (trúng Vàng không reset mốc; tự đặt lại về 0 khi nổ Đỏ)' + softHint;
+        } else {
+          pityRemainEl.textContent = 'Còn ' + rem + ' lượt quay thật nữa chắc chắn trúng vật phẩm Vàng hoặc Đỏ (chơi thử không tính; tự đặt lại về 0 khi trúng Vàng/Đỏ).';
+        }
       }
     }
   }
@@ -965,7 +989,8 @@
     });
 
     if (isDemo) {
-      note.textContent = 'Đây là lượt CHƠI THỬ giải trí xem hiệu ứng nổ hũ — không tốn Point, không lưu dữ liệu và không nhận vật phẩm vào Hòm thư.';
+      var unit = state.unitLabel || 'Point';
+      note.textContent = 'Đây là lượt CHƠI THỬ giải trí xem hiệu ứng nổ hũ — không tốn ' + unit + ', không lưu dữ liệu và không nhận vật phẩm vào Hòm thư.';
     } else {
       note.textContent = winCount > 0
         ? ('Quà đã được gửi vào Hòm thư của nhân vật ' + charName + '. Vào game → Bản thân → Khác → Hòm thư (hoặc chat /thu) để nhận vào túi!')
@@ -973,6 +998,139 @@
     }
 
     showModal(modal);
+  }
+
+  function bindTicketShopModal() {
+    var shopModal = document.getElementById('mw-ticket-shop-modal');
+    if (!shopModal) return;
+
+    var openShop = function () {
+      audio.unlock();
+      audio.playUiTap();
+      showModal(shopModal);
+    };
+    var openMain = document.getElementById('mw-open-ticket-shop');
+    if (openMain) openMain.addEventListener('click', openShop);
+    document.querySelectorAll('[data-open-ticket-shop]').forEach(function (btn) {
+      btn.addEventListener('click', openShop);
+    });
+
+    var shopCfg = state.ticketShop || {};
+    var price1 = typeof shopCfg.price1 === 'number' && shopCfg.price1 > 0 ? shopCfg.price1 : 10000;
+    var maxCustom = typeof shopCfg.maxCustom === 'number' && shopCfg.maxCustom > 0 ? shopCfg.maxCustom : 500;
+    var customInput = document.getElementById('mw-custom-ticket-qty');
+    var customTotal = document.getElementById('mw-custom-ticket-total');
+    var statusEl = document.getElementById('mw-buy-status');
+
+    var syncCustomTotal = function () {
+      if (!customInput || !customTotal) return;
+      var q = parseInt(customInput.value || '0', 10);
+      if (isNaN(q) || q < 1) {
+        customTotal.textContent = '= 0đ';
+        return;
+      }
+      if (q > maxCustom) q = maxCustom;
+      customTotal.textContent = '= ' + formatNumber(q * price1) + 'đ';
+    };
+    if (customInput) {
+      customInput.addEventListener('input', syncCustomTotal);
+      syncCustomTotal();
+    }
+
+    var buying = false;
+    var packBtns = document.querySelectorAll('[data-buy-pack]');
+    var setBuyBusy = function (busy, msg, tone) {
+      buying = busy;
+      packBtns.forEach(function (b) { b.disabled = busy; });
+      if (statusEl && msg) {
+        statusEl.textContent = msg;
+        statusEl.classList.toggle('is-ok', tone === 'ok');
+        statusEl.classList.toggle('is-err', tone === 'err');
+      }
+    };
+
+    packBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (buying || spinning) return;
+        if (!state.loggedIn) {
+          window.location.href = state.loginUrl || '/dang-nhap';
+          return;
+        }
+        var pkg = btn.getAttribute('data-buy-pack') || '';
+        var customQty = 0;
+        var summaryText = '';
+        if (pkg === 'single') {
+          summaryText = '1 Vé Quay với giá ' + formatNumber(price1) + 'đ';
+        } else if (pkg === 'pack10') {
+          summaryText = (shopCfg.pack10Qty || 10) + ' Vé Quay với giá ' + formatNumber(shopCfg.price10 || 90000) + 'đ';
+        } else if (pkg === 'pack50') {
+          summaryText = (shopCfg.pack50Qty || 50) + ' Vé Quay với giá ' + formatNumber(shopCfg.price50 || 440000) + 'đ';
+        } else if (pkg === 'custom') {
+          customQty = customInput ? parseInt(customInput.value || '0', 10) : 0;
+          if (isNaN(customQty) || customQty < 1 || customQty > maxCustom) {
+            setBuyBusy(false, 'Vui lòng nhập số lượng từ 1 đến ' + formatNumber(maxCustom) + ' vé.', 'err');
+            return;
+          }
+          summaryText = formatNumber(customQty) + ' Vé Quay với giá ' + formatNumber(customQty * price1) + 'đ';
+        } else {
+          return;
+        }
+
+        if (typeof window.confirm === 'function' && !window.confirm('Xác nhận mua ' + summaryText + ' (trừ trực tiếp số dư Ví VNĐ)?')) {
+          return;
+        }
+
+        audio.unlock();
+        setBuyBusy(true, 'Đang xử lý thanh toán VNĐ và cộng Vé Quay...', '');
+
+        fetch(state.buyEndpoint || '/api/lucky-wheel-buy-ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            csrf: state.csrf,
+            package_key: pkg,
+            custom_qty: customQty,
+            request_token: state.buyToken || state.requestToken
+          })
+        })
+          .then(function (res) {
+            return res.json().then(function (body) { return { status: res.status, body: body }; });
+          })
+          .then(function (pack) {
+            var data = pack.body || {};
+            if (data.login_required) {
+              window.location.href = state.loginUrl || '/dang-nhap';
+              return;
+            }
+            if (data.next_token) {
+              state.buyToken = data.next_token;
+            }
+            if (!data.ok) {
+              setBuyBusy(false, data.error || 'Không thể mua Vé Quay lúc này.', 'err');
+              return;
+            }
+            if (typeof data.ticket_balance === 'number') {
+              var tkMain = document.getElementById('mw-ticket-balance');
+              if (tkMain) tkMain.textContent = formatNumber(data.ticket_balance);
+              var tkShop = document.getElementById('mw-shop-ticket-balance');
+              if (tkShop) tkShop.textContent = formatNumber(data.ticket_balance) + ' vé';
+            }
+            if (typeof data.vnd_balance === 'number') {
+              var vndMain = document.getElementById('mw-vnd-balance');
+              if (vndMain) vndMain.textContent = formatNumber(data.vnd_balance) + 'đ';
+              var vndShop = document.getElementById('mw-shop-vnd-balance');
+              if (vndShop) vndShop.textContent = formatNumber(data.vnd_balance) + 'đ';
+            }
+            audio.playToggleOnChime();
+            setBuyBusy(false, 'Mua thành công +' + formatNumber(data.tickets_added || 0) + ' Vé Quay! Bạn có thể đóng cửa sổ và quay ngay.', 'ok');
+          })
+          .catch(function () {
+            // Preserve buyToken on network error for idempotent retry without double debit
+            setBuyBusy(false, 'Mất kết nối mạng tạm thời. Vui lòng tải lại trang kiểm tra số dư trước khi mua lại.', 'err');
+          });
+      });
+    });
   }
 
   function bindSimpleModals() {

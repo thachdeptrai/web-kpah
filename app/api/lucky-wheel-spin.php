@@ -1,6 +1,6 @@
 <?php
 /**
- * Authenticated JSON endpoint for KPAH Lucky Wheel spins (x1 / x10).
+ * Authenticated JSON endpoint for KPAH Lucky Wheel spins (x1 / x10) — supports `point` & `ticket` pools.
  * Enforces session auth, team_user.ban=0, CSRF, rate-limit, character ownership, and idempotency token.
  */
 require __DIR__ . '/../includes/bootstrap.php';
@@ -21,7 +21,7 @@ try {
 } catch (Throwable $e) {
     kp_log('lucky wheel spin session db check failed', $e);
     http_response_code(503);
-    echo json_encode(['ok' => false, 'error' => 'Máy chủ tạm thời bận, chưa trừ Point của bạn. Vui lòng thử lại.'], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['ok' => false, 'error' => 'Máy chủ tạm thời bận, chưa trừ số dư của bạn. Vui lòng thử lại.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 if ($userId < 1) {
@@ -56,8 +56,9 @@ if (!$ipAllowed || !$userAllowed) {
 $charId = filter_var($payload['char_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $spinCount = filter_var($payload['spin_count'] ?? 1, FILTER_VALIDATE_INT);
 $requestToken = strtolower(trim((string) ($payload['request_token'] ?? '')));
+$poolRaw = strtolower(trim((string) ($payload['pool'] ?? 'point')));
 
-if ($charId === false || !in_array($spinCount, [1, 10], true) || !preg_match('/\A[a-f0-9]{32}\z/D', $requestToken)) {
+if ($charId === false || !in_array($spinCount, [1, 10], true) || !in_array($poolRaw, ['point', 'ticket'], true) || !preg_match('/\A[a-f0-9]{32}\z/D', $requestToken)) {
     http_response_code(422);
     echo json_encode(['ok' => false, 'error' => 'Vui lòng chọn nhân vật nhận quà và lượt quay hợp lệ.'], JSON_UNESCAPED_UNICODE);
     exit;
@@ -65,7 +66,7 @@ if ($charId === false || !in_array($spinCount, [1, 10], true) || !preg_match('/\
 
 try {
     $db = kp_db();
-    $res = kp_wheel_execute_spin($db, $userId, (int) $charId, (int) $spinCount, $requestToken);
+    $res = kp_wheel_execute_spin($db, $userId, (int) $charId, (int) $spinCount, $requestToken, $poolRaw);
     try {
         $counts = kp_mailbox_account_counts($db, $userId);
         $res['unclaimed_mail_count'] = (int) ($counts['unclaimed'] ?? 0);
@@ -73,18 +74,20 @@ try {
         kp_log('lucky wheel post-spin mail count skipped', $mailErr);
     }
     echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-} catch (InvalidArgumentException | RuntimeException $e) {
-    http_response_code(400);
-    echo json_encode([
-        'ok' => false,
-        'error' => $e->getMessage(),
-        'next_token' => bin2hex(random_bytes(16)),
-    ], JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
-    kp_log('lucky wheel spin failed', $e);
-    http_response_code(500);
-    echo json_encode([
-        'ok' => false,
-        'error' => 'Máy chủ tạm thời bận, chưa trừ Point của bạn. Vui lòng thử lại.',
-    ], JSON_UNESCAPED_UNICODE);
+    if (($e instanceof InvalidArgumentException || $e instanceof RuntimeException) && !($e instanceof PDOException)) {
+        http_response_code(400);
+        echo json_encode([
+            'ok' => false,
+            'error' => $e->getMessage(),
+            'next_token' => bin2hex(random_bytes(16)),
+        ], JSON_UNESCAPED_UNICODE);
+    } else {
+        kp_log('lucky wheel spin failed', $e);
+        http_response_code(500);
+        echo json_encode([
+            'ok' => false,
+            'error' => 'Máy chủ tạm thời bận, chưa trừ số dư của bạn. Vui lòng thử lại.',
+        ], JSON_UNESCAPED_UNICODE);
+    }
 }

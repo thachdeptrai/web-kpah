@@ -1452,3 +1452,417 @@
     width: 100%;
   }
 }
+
+
+/* ===== Spin Ticket (Vé Quay) Wallet, Pool Tabs, Item Attrs & Ticket Shop Modal ===== */
+.mw-wallet-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.55rem;
+}
+
+.mw-balance-pill--ticket {
+  background: linear-gradient(135deg, #450a0a, #991b1b 60%, #b45309);
+  border: 1px solid rgba(253, 224, 71, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 225px;
+  text-align: left;
+}
+
+.mw-balance-pill--ticket strong {
+  color: #fef08a;
+}
+
+.mw-balance-pill--vnd {
+  background: linear-gradient(135deg, #0f172a, #1e3a8a);
+  min-width: 155px;
+}
+
+.mw-balance-pill--vnd strong {
+  color: #38bdf8;
+}
+
+.mw-ticket-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.mw-ticket-ico {
+  display: inline-block;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.mw-ticket-ico-sm {
+  display: inline-block;
+  vertical-align: -3px;
+  margin-right: 0.25rem;
+}
+
+.mw-buy-ticket-cta {
+  border: 1px solid rgba(254, 240, 138, 0.65);
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.78rem;
+  padding: 0.42rem 0.78rem;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 6px 14px rgba(180, 83, 9, 0.35);
+  transition: transform 0.18s var(--mw-ease), filter 0.18s var(--mw-ease);
+}
+
+.mw-buy-ticket-cta:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+/* Dual-Pool Switcher */
+.mw-pool-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.7rem;
+  margin-bottom: 1rem;
+}
+
+.mw-pool-tab {
+  flex: 1 1 240px;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.8rem 1.05rem;
+  border-radius: 1.15rem;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid var(--mw-border);
+  color: var(--mw-ink);
+  text-decoration: none;
+  transition: transform 0.18s var(--mw-ease), border-color 0.18s var(--mw-ease), box-shadow 0.18s var(--mw-ease);
+}
+
+.mw-pool-tab:hover {
+  transform: translateY(-1px);
+  border-color: rgba(217, 119, 6, 0.48);
+}
+
+.mw-pool-tab--ticket.is-active {
+  background: linear-gradient(135deg, #fffbeb, #fee2e2);
+  border-color: #dc2626;
+  box-shadow: 0 10px 24px rgba(220, 38, 38, 0.16);
+}
+
+.mw-pool-tab--point.is-active {
+  background: linear-gradient(135deg, #eff6ff, #eef2ff);
+  border-color: #4f46e5;
+  box-shadow: 0 10px 24px rgba(79, 70, 229, 0.14);
+}
+
+.mw-pool-point-emblem {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fbbf24, #d97706);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+
+.mw-pool-tab-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.mw-pool-tab-copy strong {
+  font-size: 0.96rem;
+  color: var(--mw-ink);
+}
+
+.mw-pool-tab-copy small {
+  font-size: 0.76rem;
+  color: var(--mw-copy);
+}
+
+.mw-pool-buy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.2rem;
+  border-radius: 1.15rem;
+  border: 0;
+  background: linear-gradient(135deg, #dc2626, #f59e0b);
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.88rem;
+  cursor: pointer;
+  box-shadow: 0 10px 22px rgba(220, 38, 38, 0.28);
+  transition: transform 0.18s var(--mw-ease), filter 0.18s var(--mw-ease);
+}
+
+.mw-pool-buy-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.mw-stage-shell--ticket {
+  box-shadow: 0 18px 46px rgba(185, 28, 28, 0.22);
+}
+
+.mw-pity-box--red {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.mw-soft-pity-chip {
+  display: inline-block;
+  font-style: normal;
+  margin-left: 0.45rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.25);
+  border: 1px solid rgba(252, 165, 165, 0.45);
+  color: #fecaca;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+/* Custom Item Options on Prize Cards */
+.mw-prize-attrs {
+  list-style: none;
+  margin: 0.25rem 0 0.45rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  width: 100%;
+}
+
+.mw-prize-attrs li {
+  font-size: 0.7rem;
+  line-height: 1.25;
+  color: #1e3a8a;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  border-radius: 0.45rem;
+  padding: 0.14rem 0.35rem;
+}
+
+.mw-pool-chip {
+  display: inline-block;
+  margin-left: 0.3rem;
+  padding: 0.05rem 0.42rem;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 0.68rem;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+.mw-ticket-ledger-card {
+  margin-top: 1.15rem;
+}
+
+.mw-link-btn {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
+/* Ticket Shop Modal */
+.mw-modal-card--shop {
+  max-width: 620px;
+}
+
+.mw-shop-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.mw-shop-balances {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.mw-shop-balances > div {
+  background: #f8fafc;
+  border: 1px solid var(--mw-border);
+  border-radius: 0.9rem;
+  padding: 0.65rem 0.85rem;
+}
+
+.mw-shop-balances span {
+  display: block;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--mw-muted);
+}
+
+.mw-shop-balances strong {
+  font-size: 1.15rem;
+  color: var(--mw-ink);
+}
+
+.mw-pack-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.mw-pack-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.95rem 0.65rem;
+  border-radius: 1rem;
+  border: 1.5px solid #cbd5e1;
+  background: #fff;
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.16s var(--mw-ease), border-color 0.16s var(--mw-ease), box-shadow 0.16s var(--mw-ease);
+}
+
+.mw-pack-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #d97706;
+  box-shadow: 0 10px 22px rgba(217, 119, 6, 0.18);
+}
+
+.mw-pack-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mw-pack-card--hot {
+  border-color: #f59e0b;
+  background: linear-gradient(160deg, #fffbeb, #fef3c7);
+}
+
+.mw-pack-card--vip {
+  border-color: #ef4444;
+  background: linear-gradient(160deg, #fef2f2, #fee2e2);
+}
+
+.mw-pack-badge {
+  position: absolute;
+  top: -9px;
+  right: 8px;
+  font-style: normal;
+  background: linear-gradient(135deg, #dc2626, #f59e0b);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+}
+
+.mw-pack-card strong {
+  font-size: 0.95rem;
+  color: var(--mw-ink);
+}
+
+.mw-pack-price {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #b91c1c;
+}
+
+.mw-pack-card small {
+  font-size: 0.73rem;
+  color: var(--mw-copy);
+}
+
+.mw-custom-buy {
+  background: #f8fafc;
+  border: 1px solid var(--mw-border);
+  border-radius: 0.95rem;
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 0.85rem;
+}
+
+.mw-custom-buy label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--mw-ink);
+  margin-bottom: 0.45rem;
+}
+
+.mw-custom-buy-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.mw-custom-buy-row input[type="number"] {
+  width: 96px;
+  padding: 0.48rem 0.65rem;
+  border-radius: 0.65rem;
+  border: 1px solid #cbd5e1;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.mw-custom-total {
+  font-weight: 800;
+  color: #b91c1c;
+  margin-right: auto;
+}
+
+.mw-buy-status {
+  margin: 0.4rem 0 0.85rem;
+  font-size: 0.84rem;
+  color: var(--mw-copy);
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.7rem;
+  background: #f1f5f9;
+}
+
+.mw-buy-status.is-ok {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.mw-buy-status.is-err {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+@media (max-width: 820px) {
+  .mw-wallet-pills {
+    justify-content: stretch;
+  }
+  .mw-wallet-pills > .mw-balance-pill {
+    flex: 1 1 160px;
+  }
+}
+
+@media (max-width: 600px) {
+  .mw-pack-grid {
+    grid-template-columns: 1fr;
+  }
+  .mw-shop-balances {
+    grid-template-columns: 1fr;
+  }
+}

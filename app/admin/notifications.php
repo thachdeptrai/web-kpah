@@ -110,6 +110,7 @@ $points = [];
 $banks = [];
 $forum = [];
 $combos = [];
+$wheelTicketOrders = [];
 
 try {
     $db = kp_db();
@@ -152,6 +153,19 @@ try {
     )->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $e) {
     kp_log('admin combo notifications unavailable', $e);
+}
+
+try {
+    $wtSchema = kp_points_schema_name();
+    $wtTable = $wtSchema !== '' ? ('`' . $wtSchema . '`.`kp_lucky_wheel_ticket_orders`') : 'kp_lucky_wheel_ticket_orders';
+    $wheelTicketOrders = kp_db()->query(
+        "SELECT id,username,tickets_qty,vnd_cost,status,created_at
+         FROM {$wtTable}
+         WHERE status IN ('debited','needs_review')
+         ORDER BY id ASC LIMIT 100"
+    )->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    kp_log('admin wheel ticket notifications unavailable', $e);
 }
 
 $cards = [];
@@ -204,6 +218,15 @@ $sections = [
         $combos,
         static fn($x) => '#' . $x['id'] . ' · ' . $x['package_title'],
         static fn($x) => $x['username'] . ' (' . $x['char_name'] . ') · ' . number_format((int) $x['price_vnd'], 0, ',', '.') . 'đ · ' . $x['status'],
+        static fn($x) => (string) ($x['created_at'] ?? ''),
+    ],
+    [
+        'wheel_tickets',
+        'Đơn mua Vé Quay cần đối soát',
+        '/quan-tri/vong-quay?tab=tickets',
+        $wheelTicketOrders,
+        static fn($x) => '#' . $x['id'] . ' · ' . number_format((int) $x['tickets_qty'], 0, ',', '.') . ' Vé Quay',
+        static fn($x) => $x['username'] . ' · ' . number_format((int) $x['vnd_cost'], 0, ',', '.') . 'đ · ' . $x['status'],
         static fn($x) => (string) ($x['created_at'] ?? ''),
     ],
     [
@@ -312,7 +335,7 @@ $totalPending = (int) ($attention['total'] ?? 0);
       <p>Đánh dấu hộp thư đã đọc không thay đổi trạng thái các yêu cầu đang chờ.</p>
     </div>
     <div class="admin-queue-filter-bar" role="group" aria-label="Lọc hàng đợi vận hành">
-      <button type="button" class="an-chip is-active" data-queue-mode="all">Tất cả (6)</button>
+      <button type="button" class="an-chip is-active" data-queue-mode="all">Tất cả (<?= count($sections) ?>)</button>
       <button type="button" class="an-chip" data-queue-mode="pending">Có việc tồn (<?= $pendingQueuesCount ?>)</button>
     </div>
   </div>
@@ -327,6 +350,11 @@ $totalPending = (int) ($attention['total'] ?? 0);
       <div class="an-metric-head"><span>Shop Combo</span><i aria-hidden="true"></i></div>
       <strong><?= (int) ($attention['combo'] ?? 0) ?></strong>
       <small>Đơn cần đối soát</small>
+    </a>
+    <a href="#wheel_tickets" data-queue-jump="wheel_tickets" class="<?= ($attention['wheel_tickets'] ?? 0) > 0 ? 'has-pending' : 'is-clear' ?>">
+      <div class="an-metric-head"><span>Vé Quay</span><i aria-hidden="true"></i></div>
+      <strong><?= (int) ($attention['wheel_tickets'] ?? 0) ?></strong>
+      <small>Đơn vé cần đối soát</small>
     </a>
     <a href="#point" data-queue-jump="point" class="<?= ($attention['points'] ?? 0) > 0 ? 'has-pending' : 'is-clear' ?>">
       <div class="an-metric-head"><span>Đổi quà</span><i aria-hidden="true"></i></div>
