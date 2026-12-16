@@ -23,6 +23,8 @@ if ($userId > 0 && $lastSeen > 0 && (time() - $lastSeen) <= 1800) {
             $user = $row;
             $isLoggedIn = true;
             $_SESSION['kp_user_last_seen'] = time();
+        } else {
+            unset($_SESSION['kp_user_id'], $_SESSION['kp_user_username'], $_SESSION['kp_user_last_seen']);
         }
     } catch (Throwable $e) {
         kp_log('lucky wheel session check failed', $e);
@@ -393,7 +395,7 @@ if ($isLoggedIn) {
                     </button>
                 </div>
                 <div class="mw-demo-dock" aria-label="Chế độ chơi thử miễn phí">
-                    <span class="mw-demo-label">CHƠI THỬ GIẢI TRÍ · XEM HIỆU ỨNG NỔ HŨ · KHÔNG TỐN <?= kp_e(mb_strtoupper($unitLabel, 'UTF-8')) ?> &amp; KHÔNG NHẬN QUÀ</span>
+                    <span class="mw-demo-label">CHƠI THỬ GIẢI TRÍ · XEM HIỆU ỨNG NỔ HŨ · KHÔNG TỐN <?= kp_e(function_exists('mb_strtoupper') ? mb_strtoupper($unitLabel, 'UTF-8') : strtoupper($unitLabel)) ?> &amp; KHÔNG NHẬN QUÀ</span>
                     <div class="mw-demo-actions">
                         <button type="button" class="mw-demo-btn" data-demo-trigger="1">
                             <span>Chơi thử ×1</span>
@@ -633,7 +635,7 @@ if ($isLoggedIn) {
     </div>
 </div>
 
-<script id="mw-wheel-data" type="application/json"><?= json_encode($wheelPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
+<script id="mw-wheel-data" type="application/json"><?= json_encode($wheelPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="/assets/js/lucky-wheel.js?v=<?= (int) @filemtime(KP_ROOT . '/assets/js/lucky-wheel.js') ?>" defer></script>
 
 <?php

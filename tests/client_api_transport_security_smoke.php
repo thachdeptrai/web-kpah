@@ -40,6 +40,7 @@ foreach ($sources as $source) {
 kp_transport_assert(!(glob($root.'/assets/js-dist/*.map') ?: []), 'no source maps published');
 
 foreach (['app/api/change-password.php','app/api/register.php','app/api/forgot-password.php','app/api/user-profile.php',
+          'app/api/lucky-wheel-spin.php','app/api/lucky-wheel-buy-ticket.php',
           'app/topup/bank-webhook.php','app/topup/card-callback.php','app/topup/bank-status.php'] as $path) {
     kp_transport_assert(strpos((string)file_get_contents($root.'/'.$path), 'kp_send_security_headers(false)') !== false,
         'sensitive API invokes response protection: '.$path);

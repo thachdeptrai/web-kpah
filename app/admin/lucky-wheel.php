@@ -553,7 +553,7 @@ $pickerPayload = [
     <div class="awm-grid-2">
         <!-- Panel 1: Full Config, Rarity Pools & Soft/Hard Pity + Live Estimator -->
         <section class="awm-card">
-            <span class="eyebrow">CẤU HÌNH TOÀN BỘ · <?= kp_e(mb_strtoupper($poolTitle, 'UTF-8')) ?></span>
+            <span class="eyebrow">CẤU HÌNH TOÀN BỘ · <?= kp_e(function_exists('mb_strtoupper') ? mb_strtoupper($poolTitle, 'UTF-8') : strtoupper($poolTitle)) ?></span>
             <h2>Giá quay, Tỉ lệ 6 nhóm &amp; Bảo hiểm Đỏ / Vàng</h2>
             <form method="post" action="/quan-tri/vong-quay?tab=<?= kp_e($wheelPool) ?>" id="awm-config-form">
                 <input type="hidden" name="csrf" value="<?= kp_e($csrf) ?>">
@@ -659,7 +659,7 @@ $pickerPayload = [
 
         <!-- Panel 2: Add / Edit Prize with Visual Catalog Search & Custom Item Attributes -->
         <section class="awm-card">
-            <span class="eyebrow"><?= $editPrize ? ('CHỈNH SỬA Ô #' . (int) $editPrize['id']) : ('THÊM ĐỒ VÀO ' . mb_strtoupper($poolTitle, 'UTF-8')) ?></span>
+            <span class="eyebrow"><?= $editPrize ? ('CHỈNH SỬA Ô #' . (int) $editPrize['id']) : ('THÊM ĐỒ VÀO ' . kp_e(function_exists('mb_strtoupper') ? mb_strtoupper($poolTitle, 'UTF-8') : strtoupper($poolTitle))) ?></span>
             <h2><?= $editPrize ? 'Cập nhật ô phần thưởng' : 'Thêm phần thưởng mới vào ' . $poolTitle ?></h2>
 
             <div class="awm-preview-wrap">
@@ -731,7 +731,7 @@ $pickerPayload = [
                 <div class="awm-form-grid" id="awm-item-opts">
                     <div class="awm-field">
                         <label>Hệ phái Trang bị (-1 = theo phái NV nhận)</label>
-                        <input type="number" name="item_class" min="-1" max="5" value="<?= (int) ($editPrize['item_class'] ?? -1) ?>">
+                        <input type="number" name="item_class" min="-1" max="4" value="<?= (int) ($editPrize['item_class'] ?? -1) ?>">
                     </div>
                     <div class="awm-field">
                         <label>Hạn sử dụng Trang bị (ngày, 0 = Vĩnh viễn)</label>
@@ -776,7 +776,7 @@ $pickerPayload = [
 
     <!-- Panel 3: Current Prizes Table -->
     <section class="awm-card">
-        <span class="eyebrow">DANH SÁCH <?= kp_e(mb_strtoupper($poolTitle, 'UTF-8')) ?> (<?= count($odds['prizes']) ?> Ô)</span>
+        <span class="eyebrow">DANH SÁCH <?= kp_e(function_exists('mb_strtoupper') ? mb_strtoupper($poolTitle, 'UTF-8') : strtoupper($poolTitle)) ?> (<?= count($odds['prizes']) ?> Ô)</span>
         <h2>Các ô phần thưởng &amp; Tỉ lệ thực tế</h2>
         <p class="awm-subnote">Tỉ lệ ô "Chúc bạn may mắn lần sau" thực tế hiện tại: <b><?= number_format((float) $odds['miss_percent'], 2, ',', '.') ?>%</b></p>
 
@@ -846,7 +846,7 @@ $pickerPayload = [
     <section class="awm-card">
         <div class="awm-card-head-row">
             <div>
-                <span class="eyebrow">NHẬT KÝ QUAY THƯỞNG · <?= kp_e(mb_strtoupper($poolTitle, 'UTF-8')) ?></span>
+                <span class="eyebrow">NHẬT KÝ QUAY THƯỞNG · <?= kp_e(function_exists('mb_strtoupper') ? mb_strtoupper($poolTitle, 'UTF-8') : strtoupper($poolTitle)) ?></span>
                 <h2>35 lượt quay gần nhất</h2>
             </div>
             <form method="post" action="/quan-tri/vong-quay?tab=<?= kp_e($wheelPool) ?>" class="awm-inline-form" data-confirm="Xóa hết toàn bộ log quay dưới bậc Vàng (chỉ giữ lại vật phẩm Vàng & Đỏ)?">
@@ -893,7 +893,7 @@ $pickerPayload = [
     <?php endif; ?>
 </main>
 
-<script id="awm-catalog-json" type="application/json"><?= json_encode($pickerPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
+<script id="awm-catalog-json" type="application/json"><?= json_encode($pickerPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="/assets/js/admin-reward-picker.js?v=<?= @filemtime(KP_ROOT . '/assets/js/admin-reward-picker.js') ?>" defer></script>
 </body>
 </html>

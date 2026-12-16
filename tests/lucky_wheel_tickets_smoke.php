@@ -43,15 +43,23 @@ lwt_ok(
     && strpos($buyApi, 'kp_csrf_check') !== false
     && strpos($buyApi, 'kp_rate_limit(') !== false
     && strpos($buyApi, 'kp_wheel_buy_tickets(') !== false
-    && strpos($buyApi, 'PDOException') !== false,
-    'buy-ticket API enforces headers, auth, CSRF, rate limits, and PDOException suppression'
+    && strpos($buyApi, 'PDOException') !== false
+    && strpos($buyApi, 'HTTP_SEC_FETCH_SITE') !== false
+    && strpos($buyApi, 'http_response_code(413)') !== false
+    && strpos($buyApi, 'is_bool($v)') !== false
+    && strpos($buyApi, "kp_rate_limit('wheel-buy-ip'") < strpos($buyApi, 'kp_player_api_user_id()'),
+    'buy-ticket API enforces headers, cross-site block, 8KB limit, IP-first rate limit, strict scalar types, auth, CSRF, and PDOException suppression'
 );
 
 $spinApi = (string) file_get_contents(KP_ROOT . '/app/api/lucky-wheel-spin.php');
 lwt_ok(
     strpos($spinApi, "in_array(\$poolRaw, ['point', 'ticket'], true)") !== false
-    && strpos($spinApi, 'PDOException') !== false,
-    'spin API allowlists pool (point|ticket) and suppresses PDOException'
+    && strpos($spinApi, 'PDOException') !== false
+    && strpos($spinApi, 'HTTP_SEC_FETCH_SITE') !== false
+    && strpos($spinApi, 'http_response_code(413)') !== false
+    && strpos($spinApi, 'is_bool($v)') !== false
+    && strpos($spinApi, "kp_rate_limit('wheel-spin-ip'") < strpos($spinApi, 'kp_player_api_user_id()'),
+    'spin API allowlists pool, enforces cross-site block, 8KB limit, IP-first rate limit, strict scalar types, and PDOException suppression'
 );
 
 foreach ([
@@ -413,5 +421,88 @@ try {
     $attrSpinBlocked = true;
 }
 lwt_ok($attrSpinBlocked && kp_wheel_ticket_balance($legacyPdo, 10) === 5, 'spinning a pool with optioned item fails closed BEFORE deducting tickets when attach_item_attr missing');
+
+// 4g. Adversarial anti-cheat tests: duplicate-ledger reconcile block, banned reconcile/grant block, wallet cap, cross-pool pity isolation, zero-balance spin block
+$dupOrdTok = kp_wheel_scoped_token(10, str_repeat('9', 32), 'buy_ticket');
+$pdo->prepare(kp_wheel_sql(
+    "INSERT INTO kp_lucky_wheel_ticket_orders (order_token, user_id, username, package_key, tickets_qty, vnd_cost, balance_before, balance_after, status)
+     VALUES (?, 10, 'player1', 'pack10', 10, 90000, 100000, 10000, 'debited')"
+))->execute([$dupOrdTok]);
+$dupOrdId = (int) $pdo->lastInsertId();
+// Simulate ledger already credited for this order (e.g., concurrent Step 6 vs Admin reconcile race)
+$pdo->prepare(kp_wheel_sql(
+    "INSERT INTO kp_lucky_wheel_ticket_ledger (user_id, tickets_delta, balance_after, source_type, source_ref, vnd_amount, note)
+     VALUES (10, 10, 36, 'buy_vnd', ?, 90000, 'Already credited')"
+))->execute(['order:' . $dupOrdId]);
+$balBeforeDupRec = kp_wheel_ticket_balance($pdo, 10);
+$dupLedBlocked = false;
+try {
+    kp_wheel_admin_reconcile_ticket_order($pdo, $dupOrdId, 'grant', 'admin');
+} catch (RuntimeException $e) {
+    $dupLedBlocked = true;
+}
+lwt_ok($dupLedBlocked && kp_wheel_ticket_balance($pdo, 10) === $balBeforeDupRec, 'reconcile blocks double-crediting an order already present in ticket ledger');
+
+// Banned account blocked from Admin ticket grant & reconciled grant
+$banGrantBlocked = false;
+try {
+    kp_wheel_admin_adjust_tickets($pdo, ['bannedacc'], 'grant', 5, 'Test', false, 'admin');
+} catch (InvalidArgumentException $e) {
+    $banGrantBlocked = true;
+}
+lwt_ok($banGrantBlocked && kp_wheel_ticket_balance($pdo, 12) === 0, 'Admin ticket grant rejects banned account');
+
+$banOrdTok = kp_wheel_scoped_token(12, str_repeat('8', 32), 'buy_ticket');
+$pdo->prepare(kp_wheel_sql(
+    "INSERT INTO kp_lucky_wheel_ticket_orders (order_token, user_id, username, package_key, tickets_qty, vnd_cost, balance_before, balance_after, status)
+     VALUES (?, 12, 'bannedacc', 'single', 1, 10000, 999000, 989000, 'needs_review')"
+))->execute([$banOrdTok]);
+$banOrdId = (int) $pdo->lastInsertId();
+$banRecBlocked = false;
+try {
+    kp_wheel_admin_reconcile_ticket_order($pdo, $banOrdId, 'grant', 'admin');
+} catch (RuntimeException $e) {
+    $banRecBlocked = true;
+}
+lwt_ok($banRecBlocked && kp_wheel_ticket_balance($pdo, 12) === 0, 'Admin reconcile grant rejects banned account');
+
+// Wallet balance cap prevents INT UNSIGNED overflow BEFORE debiting VND
+$pdo->exec(kp_wheel_sql('UPDATE kp_lucky_wheel_ticket_wallet SET balance = ' . KP_WHEEL_MAX_TICKET_BALANCE . ' WHERE user_id = 11'));
+$vnd11Before = (int) $pdo->query('SELECT vnd FROM team_user WHERE id = 11')->fetchColumn();
+$capBlocked = false;
+try {
+    kp_wheel_buy_tickets($pdo, 11, 'single', 0, str_repeat('7', 32));
+} catch (RuntimeException $e) {
+    $capBlocked = true;
+}
+lwt_ok($capBlocked && (int) $pdo->query('SELECT vnd FROM team_user WHERE id = 11')->fetchColumn() === $vnd11Before, 'ticket wallet cap rejects purchase BEFORE debiting MyISAM VND');
+
+// Zero-ticket spin rejected without changing pity or inserting mail
+$pdo->exec(kp_wheel_sql('UPDATE kp_lucky_wheel_ticket_wallet SET balance = 0 WHERE user_id = 10'));
+$mailCountBefore = (int) $pdo->query('SELECT COUNT(*) FROM kpah_mail')->fetchColumn();
+$zeroSpinBlocked = false;
+try {
+    kp_wheel_execute_spin($pdo, 10, 101, 1, str_repeat('6', 32), 'ticket');
+} catch (RuntimeException $e) {
+    $zeroSpinBlocked = true;
+}
+$pityAfterZero = kp_wheel_user_pity($pdo, 10, 'ticket');
+lwt_ok(
+    $zeroSpinBlocked && (int) $pdo->query('SELECT COUNT(*) FROM kpah_mail')->fetchColumn() === $mailCountBefore && $pityAfterZero['pity_count'] === 0,
+    'zero-ticket spin rejected cleanly with zero mail sent and pity untouched'
+);
+
+// Cross-pool pity isolation: spinning Point wheel never increments Ticket Red pity
+$pdo->exec(kp_points_sql('INSERT OR REPLACE INTO kp_points_wallet (user_id, balance, total_earned, total_spent) VALUES (10, 50, 50, 0)'));
+kp_wheel_admin_save_config($pdo, [
+    'is_active' => 1, 'cost_x1' => 10, 'cost_x10' => 90, 'mail_expire_days' => 30,
+    'miss_pct' => '100', 'gray_pct' => '0', 'green_pct' => '0', 'purple_pct' => '0', 'gold_pct' => '0', 'red_pct' => '0',
+], 'point');
+kp_wheel_admin_save_prize($pdo, ['wheel_pool' => 'point', 'rarity' => 'gray', 'reward_kind' => 'xu', 'amount' => 1000, 'is_active' => 1]);
+kp_wheel_execute_spin($pdo, 10, 101, 1, str_repeat('5', 32), 'point');
+lwt_ok(
+    kp_wheel_user_pity($pdo, 10, 'point')['pity_count'] === 1 && kp_wheel_user_pity($pdo, 10, 'ticket')['pity_count'] === 0,
+    'Point wheel spin increments Point pity only and NEVER touches Ticket Red pity'
+);
 
 echo "PASS: lucky wheel Spin Tickets, Soft/Hard Red Pity, item_attr, and MyISAM-safe shop smoke suite\n";

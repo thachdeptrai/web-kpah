@@ -1,8 +1,8 @@
 <?php
 /**
  * Authenticated JSON endpoint for buying Lucky Wheel Spin Tickets ("Vé Quay") using VNĐ balance.
- * Enforces session auth, team_user.ban=0, CSRF, IP + user rate limits, server-side pricing,
- * and MyISAM-safe write-ahead idempotency via kp_wheel_buy_tickets().
+ * Enforces POST, cross-site rejection, bounded body size (8 KB), IP-first rate limit, session auth + ban=0,
+ * per-user rate limit, CSRF, strict scalar validation, server-side pricing, and MyISAM-safe idempotency.
  */
 require __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/lucky_wheel.php';
@@ -14,6 +14,28 @@ header('Cache-Control: no-store');
 if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
     http_response_code(405);
     echo json_encode(['ok' => false, 'error' => 'Phương thức không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if (strtolower(trim((string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? ''))) === 'cross-site') {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'error' => 'Yêu cầu từ nguồn không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+$contentLength = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+if ($contentLength > 8192) {
+    http_response_code(413);
+    echo json_encode(['ok' => false, 'error' => 'Dữ liệu gửi lên vượt quá giới hạn cho phép.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// Enforce IP rate limit BEFORE querying team_user to block unauthenticated DB floods.
+$ip = kp_client_ip();
+[$ipAllowed] = kp_rate_limit('wheel-buy-ip', $ip, 25, 60);
+if (!$ipAllowed) {
+    http_response_code(429);
+    echo json_encode(['ok' => false, 'error' => 'Bạn thao tác mua vé quá nhanh. Vui lòng chờ vài giây rồi thử lại.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -31,35 +53,58 @@ if ($userId < 1) {
     exit;
 }
 
-$rawBody = (string) file_get_contents('php://input');
-$payload = $_POST;
-if ($rawBody !== '' && strpos((string) ($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') !== false) {
-    $decoded = json_decode($rawBody, true);
-    if (is_array($decoded)) $payload = $decoded;
-}
-
-$csrf = (string) ($payload['csrf'] ?? '');
-if (!kp_csrf_check($csrf)) {
-    http_response_code(403);
-    echo json_encode(['ok' => false, 'error' => 'Phiên bảo mật đã hết hạn. Hãy tải lại trang và thử lại.'], JSON_UNESCAPED_UNICODE);
-    exit;
-}
-
-$ip = kp_client_ip();
-[$ipAllowed] = kp_rate_limit('wheel-buy-ip', $ip, 25, 60);
 [$userAllowed] = kp_rate_limit('wheel-buy-user', (string) $userId, 15, 60);
-if (!$ipAllowed || !$userAllowed) {
+if (!$userAllowed) {
     http_response_code(429);
     echo json_encode(['ok' => false, 'error' => 'Bạn thao tác mua vé quá nhanh. Vui lòng chờ vài giây rồi thử lại.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
-$packageKey = strtolower(trim((string) ($payload['package_key'] ?? '')));
-$customQty = filter_var($payload['custom_qty'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 5000]]);
-$requestToken = strtolower(trim((string) ($payload['request_token'] ?? '')));
+$rawBody = (string) file_get_contents('php://input', false, null, 0, 8193);
+if (strlen($rawBody) > 8192) {
+    http_response_code(413);
+    echo json_encode(['ok' => false, 'error' => 'Dữ liệu gửi lên vượt quá giới hạn cho phép.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+$payload = $_POST;
+if ($rawBody !== '' && stripos((string) ($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') !== false) {
+    $decoded = json_decode($rawBody, true);
+    if (!is_array($decoded)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Định dạng JSON không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $payload = $decoded;
+}
+
+$csrf = $payload['csrf'] ?? '';
+if (!is_string($csrf) || !kp_csrf_check($csrf)) {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'error' => 'Phiên bảo mật đã hết hạn. Hãy tải lại trang và thử lại.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+$parseStrictInt = static function ($v, int $min, int $max): ?int {
+    if (is_bool($v) || is_array($v) || is_object($v) || $v === null) return null;
+    if (is_int($v)) {
+        return ($v >= $min && $v <= $max) ? $v : null;
+    }
+    if (is_string($v) && preg_match('/\A\d{1,10}\z/D', $v)) {
+        $iv = (int) $v;
+        return ($iv >= $min && $iv <= $max) ? $iv : null;
+    }
+    return null;
+};
+
+$rawPkg = $payload['package_key'] ?? '';
+$rawTok = $payload['request_token'] ?? '';
+$packageKey = is_string($rawPkg) ? strtolower(trim($rawPkg)) : '';
+$customQty = $parseStrictInt($payload['custom_qty'] ?? 0, 0, 5000);
+$requestToken = is_string($rawTok) ? strtolower(trim($rawTok)) : '';
 
 if (!in_array($packageKey, ['single', 'pack10', 'pack50', 'custom'], true)
-    || $customQty === false
+    || $customQty === null
     || !preg_match('/\A[a-f0-9]{32}\z/D', $requestToken)) {
     http_response_code(422);
     echo json_encode(['ok' => false, 'error' => 'Gói Vé Quay hoặc số lượng yêu cầu không hợp lệ.'], JSON_UNESCAPED_UNICODE);
@@ -67,7 +112,7 @@ if (!in_array($packageKey, ['single', 'pack10', 'pack50', 'custom'], true)
 }
 
 try {
-    $res = kp_wheel_buy_tickets(kp_db(), $userId, $packageKey, (int) $customQty, $requestToken);
+    $res = kp_wheel_buy_tickets(kp_db(), $userId, $packageKey, $customQty, $requestToken);
     echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (Throwable $e) {
     if (($e instanceof InvalidArgumentException || $e instanceof RuntimeException) && !($e instanceof PDOException)) {

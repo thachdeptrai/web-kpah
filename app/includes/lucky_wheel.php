@@ -581,6 +581,35 @@ function kp_wheel_for_update_clause(PDO $db, bool $forUpdate): string
     return ' FOR UPDATE';
 }
 
+function kp_wheel_acquire_user_lock(PDO $db, string $lockName, int $timeoutSec = 4): bool
+{
+    if (kp_mailbox_is_sqlite($db)) {
+        return true;
+    }
+    if (!preg_match('/\A[a-z0-9_]{3,60}\z/D', $lockName)) {
+        return false;
+    }
+    $st = $db->prepare('SELECT GET_LOCK(?, ?)');
+    $st->bindValue(1, $lockName, PDO::PARAM_STR);
+    $st->bindValue(2, max(0, min(15, $timeoutSec)), PDO::PARAM_INT);
+    $st->execute();
+    return (int) $st->fetchColumn() === 1;
+}
+
+function kp_wheel_release_user_lock(PDO $db, string $lockName): void
+{
+    if (kp_mailbox_is_sqlite($db) || !preg_match('/\A[a-z0-9_]{3,60}\z/D', $lockName)) {
+        return;
+    }
+    try {
+        $st = $db->prepare('SELECT RELEASE_LOCK(?)');
+        $st->execute([$lockName]);
+    } catch (Throwable $e) {
+    }
+}
+
+const KP_WHEEL_MAX_TICKET_BALANCE = 100000000;
+
 function kp_wheel_scoped_token(int $userId, string $rawToken, string $purpose = 'spin'): string
 {
     if ($userId < 1 || !preg_match('/\A[a-f0-9]{32}\z/D', $rawToken)) {
@@ -1108,13 +1137,30 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
     $insertIgnore = kp_mailbox_is_sqlite($db) ? 'INSERT OR IGNORE INTO' : 'INSERT IGNORE INTO';
     $forUpd = kp_wheel_for_update_clause($db, true);
     $pityTbl = kp_wheel_pity_table($pool);
-    $currencyLabel = $pool === 'ticket' ? 'Vé Quay' : 'Point';
     $hasSpinPoolCols = kp_wheel_column_exists($db, 'kp_lucky_wheel_spins', 'wheel_pool');
+
+    // Ensure per-user wallet & pity rows exist BEFORE opening InnoDB transaction (avoids gap-lock contention).
+    if ($pool === 'ticket') {
+        $db->prepare(kp_wheel_sql($insertIgnore . ' kp_lucky_wheel_ticket_wallet (user_id, balance, total_bought, total_gifted, total_spent) VALUES (?, 0, 0, 0, 0)'))->execute([$userId]);
+    } else {
+        $db->prepare(kp_points_sql($insertIgnore . ' kp_points_wallet (user_id) VALUES (?)'))->execute([$userId]);
+    }
+    $db->prepare(kp_wheel_sql($insertIgnore . " {$pityTbl} (user_id, pity_count, total_pity_triggers) VALUES (?, 0, 0)"))->execute([$userId]);
 
     $db->beginTransaction();
     try {
-        // 1. Idempotency replay check (scoped to authenticated user)
-        $stPrev = $db->prepare(kp_wheel_sql('SELECT * FROM kp_lucky_wheel_spins WHERE request_token = ? ORDER BY batch_index ASC'));
+        // 1. Lock per-user wallet FIRST so concurrent requests from the same user serialize cleanly
+        //    and bypass REPEATABLE READ stale snapshots on replay checks.
+        if ($pool === 'ticket') {
+            $stWal = $db->prepare(kp_wheel_sql('SELECT balance FROM kp_lucky_wheel_ticket_wallet WHERE user_id = ?' . $forUpd));
+        } else {
+            $stWal = $db->prepare(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id = ?' . $forUpd));
+        }
+        $stWal->execute([$userId]);
+        $balanceBefore = $stWal->fetchColumn();
+
+        // 2. Idempotency replay check (FOR UPDATE reads latest committed state for this scoped token)
+        $stPrev = $db->prepare(kp_wheel_sql('SELECT * FROM kp_lucky_wheel_spins WHERE request_token = ? ORDER BY batch_index ASC' . $forUpd));
         $stPrev->execute([$scopedToken]);
         $existing = $stPrev->fetchAll(PDO::FETCH_ASSOC);
         if ($existing) {
@@ -1122,9 +1168,7 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
                 throw new RuntimeException('Mã phiên quay không hợp lệ.');
             }
             $cfgNow = kp_wheel_get_config($db, false, $pool);
-            $bal = $pool === 'ticket'
-                ? kp_wheel_ticket_balance($db, $userId)
-                : (int) ($db->query(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id = ' . (int) $userId))->fetchColumn() ?: 0);
+            $bal = max(0, (int) ($balanceBefore ?: 0));
             $stPityNow = $db->prepare(kp_wheel_sql("SELECT pity_count FROM {$pityTbl} WHERE user_id = ?"));
             $stPityNow->execute([$userId]);
             $pityNow = (int) ($stPityNow->fetchColumn() ?: 0);
@@ -1132,7 +1176,15 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
             return kp_wheel_format_spin_response($existing, $bal, true, $pityNow, $cfgNow, $pool);
         }
 
-        // 2. Lock config & active prizes for this pool
+        // Re-verify active unbanned account inside lock window (closes ban-race window)
+        $stAcc2 = $db->prepare('SELECT ban FROM team_user WHERE id = ? LIMIT 1');
+        $stAcc2->execute([$userId]);
+        $banNow = $stAcc2->fetchColumn();
+        if ($banNow === false || (int) $banNow !== 0) {
+            throw new RuntimeException('Tài khoản không hợp lệ hoặc đang bị khóa.');
+        }
+
+        // 3. Lock config & active prizes for this pool
         $config = kp_wheel_get_config($db, true, $pool);
         if ((int) ($config['is_active'] ?? 0) !== 1) {
             throw new RuntimeException(($pool === 'ticket' ? 'Vòng Vé Quay' : 'Vòng Quay Point') . ' hiện đang tạm đóng để bảo trì hoặc cập nhật giải thưởng.');
@@ -1143,7 +1195,9 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
         foreach ($prizes as $p) {
             if ($p['stock'] === null || (int) $p['stock'] > 0) {
                 $hasAnyInStock = true;
-                break;
+                if (trim((string) ($p['item_attr'] ?? '')) !== '' && !kp_mailbox_has_attr_column($db, 'kpah_mail')) {
+                    throw new RuntimeException('Bảng kpah_mail chưa có cột attach_item_attr để gửi trang bị có chỉ số tùy chỉnh. Hãy cập nhật/khởi động lại game server trước.');
+                }
             }
         }
         if (!$hasAnyInStock) {
@@ -1155,12 +1209,8 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
             throw new RuntimeException('Cấu hình giá lượt quay chưa hợp lệ.');
         }
 
-        // 3. Lock & deduct currency wallet (InnoDB Points OR InnoDB Spin Tickets)
+        // 4. Deduct locked currency wallet (InnoDB Points OR InnoDB Spin Tickets)
         if ($pool === 'ticket') {
-            $db->prepare(kp_wheel_sql($insertIgnore . ' kp_lucky_wheel_ticket_wallet (user_id, balance, total_bought, total_gifted, total_spent) VALUES (?, 0, 0, 0, 0)'))->execute([$userId]);
-            $stWal = $db->prepare(kp_wheel_sql('SELECT balance FROM kp_lucky_wheel_ticket_wallet WHERE user_id = ?' . $forUpd));
-            $stWal->execute([$userId]);
-            $balanceBefore = $stWal->fetchColumn();
             if ($balanceBefore === false || (int) $balanceBefore < $cost) {
                 throw new RuntimeException('Bạn không đủ Vé Quay (cần ' . number_format($cost, 0, ',', '.') . ' vé). Hãy mua thêm Vé bằng VNĐ!');
             }
@@ -1182,10 +1232,6 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
                 'Quay Vòng Vé Quay x' . $spinCount . ' cho NV ' . $char['charname'],
             ]);
         } else {
-            $db->prepare(kp_points_sql($insertIgnore . ' kp_points_wallet (user_id) VALUES (?)'))->execute([$userId]);
-            $stWal = $db->prepare(kp_points_sql('SELECT balance FROM kp_points_wallet WHERE user_id = ?' . $forUpd));
-            $stWal->execute([$userId]);
-            $balanceBefore = $stWal->fetchColumn();
             if ($balanceBefore === false || (int) $balanceBefore < $cost) {
                 throw new RuntimeException('Bạn không đủ Point để quay (cần ' . number_format($cost, 0, ',', '.') . ' Point).');
             }
@@ -1208,14 +1254,13 @@ function kp_wheel_execute_spin(PDO $db, int $userId, int $charId, int $spinCount
             kp_points_audit_append($db, $userId, null, null, 'lucky_wheel', 'wheel:' . $scopedToken, -$cost, $balanceBefore, $balanceAfter);
         }
 
-        // 4. Lock player's pool-specific pity counter
+        // 5. Lock player's pool-specific pity counter
         $pityMode = (string) ($config['pity_mode'] ?? ($pool === 'ticket' ? 'red_only' : 'gold_or_red'));
         $pityTarget = max(0, (int) ($config['pity_target'] ?? ($pool === 'ticket' ? 60 : KP_WHEEL_PITY_THRESHOLD)));
         $softStart = max(0, (int) ($config['soft_pity_start'] ?? 0));
         $softStepBp = max(0, (int) ($config['soft_pity_step_bp'] ?? 0));
         $pityEnabled = ($pityMode !== 'off' && $pityTarget > 0);
 
-        $db->prepare(kp_wheel_sql($insertIgnore . " {$pityTbl} (user_id, pity_count, total_pity_triggers) VALUES (?, 0, 0)"))->execute([$userId]);
         $stPityLock = $db->prepare(kp_wheel_sql("SELECT pity_count, total_pity_triggers FROM {$pityTbl} WHERE user_id = ?" . $forUpd));
         $stPityLock->execute([$userId]);
         $pityRow = $stPityLock->fetch(PDO::FETCH_ASSOC) ?: ['pity_count' => 0, 'total_pity_triggers' => 0];
@@ -1417,144 +1462,186 @@ function kp_wheel_buy_tickets(PDO $db, int $userId, string $packageKey, int $cus
     $pkg = kp_wheel_resolve_ticket_package($shop, $packageKey, $customQty);
     $ticketsQty = (int) $pkg['tickets_qty'];
     $vndCost = (int) $pkg['vnd_cost'];
+    if ($ticketsQty < 1 || $ticketsQty > 5000 || $vndCost < 1000 || $vndCost > 1000000000) {
+        throw new InvalidArgumentException('Số lượng vé hoặc tổng tiền VNĐ không hợp lệ.');
+    }
     $scopedToken = kp_wheel_scoped_token($userId, $requestToken, 'buy_ticket');
 
-    // 1. Verify active unbanned account & VND balance on team_user
-    $stAcc = $db->prepare('SELECT id, username, vnd, ban FROM team_user WHERE id = ? LIMIT 1');
-    $stAcc->execute([$userId]);
-    $acc = $stAcc->fetch(PDO::FETCH_ASSOC);
-    if (!$acc || (int) $acc['ban'] !== 0) {
-        throw new RuntimeException('Tài khoản không hợp lệ hoặc đang bị khóa.');
-    }
-    $username = (string) $acc['username'];
-    $vndBefore = (int) ($acc['vnd'] ?? 0);
-
-    // 2. Idempotency replay check
-    $stPrev = $db->prepare(kp_wheel_sql('SELECT * FROM kp_lucky_wheel_ticket_orders WHERE order_token = ? LIMIT 1'));
-    $stPrev->execute([$scopedToken]);
-    $prev = $stPrev->fetch(PDO::FETCH_ASSOC);
-    if ($prev) {
-        if ((int) $prev['user_id'] !== $userId) {
-            throw new RuntimeException('Mã phiên mua vé không hợp lệ.');
-        }
-        $prevStatus = (string) ($prev['status'] ?? '');
-        if ($prevStatus === 'completed') {
-            return [
-                'ok' => true,
-                'replayed' => true,
-                'order_id' => (int) $prev['id'],
-                'tickets_added' => (int) $prev['tickets_qty'],
-                'vnd_spent' => (int) $prev['vnd_cost'],
-                'ticket_balance' => kp_wheel_ticket_balance($db, $userId),
-                'vnd_balance' => $vndBefore,
-                'next_token' => bin2hex(random_bytes(16)),
-            ];
-        }
-        if ($prevStatus === 'debited' || $prevStatus === 'needs_review') {
-            throw new RuntimeException('Đơn mua Vé Quay #' . (int) $prev['id'] . ' đang chờ Admin đối soát, không trừ tiền lại. Vui lòng liên hệ Admin.');
-        }
-        throw new RuntimeException('Phiên mua vé này đã được xử lý hoặc đang chờ phản hồi. Vui lòng tải lại trang.');
+    // Serialize all VNĐ -> Ticket purchases per user to eliminate MyISAM concurrent-purchase races.
+    $lockName = 'kp_wheel_buy_u_' . $userId;
+    if (!kp_wheel_acquire_user_lock($db, $lockName, 4)) {
+        throw new RuntimeException('Bạn đang có một giao dịch mua Vé Quay đang xử lý. Vui lòng chờ vài giây rồi thử lại.');
     }
 
-    if ($vndBefore < $vndCost) {
-        throw new RuntimeException('Số dư VNĐ không đủ để mua ' . $pkg['label'] . ' (cần ' . number_format($vndCost, 0, ',', '.') . 'đ, hiện có ' . number_format($vndBefore, 0, ',', '.') . 'đ).');
-    }
-    $vndAfterExpected = $vndBefore - $vndCost;
-
-    // 3. Write-ahead journal BEFORE touching MyISAM team_user.vnd
     try {
-        $stIns = $db->prepare(kp_wheel_sql(
-            'INSERT INTO kp_lucky_wheel_ticket_orders (order_token, user_id, username, package_key, tickets_qty, vnd_cost, balance_before, balance_after, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ));
-        $stIns->execute([$scopedToken, $userId, $username, $pkg['package_key'], $ticketsQty, $vndCost, $vndBefore, $vndAfterExpected, 'prepared']);
-        $orderId = (int) $db->lastInsertId();
-    } catch (PDOException $e) {
-        if (function_exists('kp_log')) kp_log('wheel ticket order journal insert failed', $e);
-        throw new RuntimeException('Phiên mua vé đã tồn tại hoặc máy chủ đang bận. Vui lòng tải lại trang.');
-    }
+        // 1. Verify active unbanned account & VND balance on team_user
+        $stAcc = $db->prepare('SELECT id, username, vnd, ban FROM team_user WHERE id = ? LIMIT 1');
+        $stAcc->execute([$userId]);
+        $acc = $stAcc->fetch(PDO::FETCH_ASSOC);
+        if (!$acc || (int) $acc['ban'] !== 0) {
+            throw new RuntimeException('Tài khoản không hợp lệ hoặc đang bị khóa.');
+        }
+        $username = (string) $acc['username'];
+        $vndBefore = (int) ($acc['vnd'] ?? 0);
 
-    // 4. Compare-and-set debit on MyISAM team_user.vnd (not rollbackable once executed!)
-    $stDebit = $db->prepare('UPDATE team_user SET vnd = vnd - ? WHERE id = ? AND ban = 0 AND vnd >= ?');
-    $stDebit->execute([$vndCost, $userId, $vndCost]);
-    if ($stDebit->rowCount() !== 1) {
+        // 2. Idempotency replay check
+        $stPrev = $db->prepare(kp_wheel_sql('SELECT * FROM kp_lucky_wheel_ticket_orders WHERE order_token = ? LIMIT 1'));
+        $stPrev->execute([$scopedToken]);
+        $prev = $stPrev->fetch(PDO::FETCH_ASSOC);
+        if ($prev) {
+            if ((int) $prev['user_id'] !== $userId) {
+                throw new RuntimeException('Mã phiên mua vé không hợp lệ.');
+            }
+            $prevStatus = (string) ($prev['status'] ?? '');
+            if ($prevStatus === 'completed') {
+                return [
+                    'ok' => true,
+                    'replayed' => true,
+                    'order_id' => (int) $prev['id'],
+                    'tickets_added' => (int) $prev['tickets_qty'],
+                    'vnd_spent' => (int) $prev['vnd_cost'],
+                    'ticket_balance' => kp_wheel_ticket_balance($db, $userId),
+                    'vnd_balance' => $vndBefore,
+                    'next_token' => bin2hex(random_bytes(16)),
+                ];
+            }
+            if ($prevStatus === 'debited' || $prevStatus === 'needs_review') {
+                throw new RuntimeException('Đơn mua Vé Quay #' . (int) $prev['id'] . ' đang chờ Admin đối soát, không trừ tiền lại. Vui lòng liên hệ Admin.');
+            }
+            throw new RuntimeException('Phiên mua vé này đã được xử lý hoặc đang chờ phản hồi. Vui lòng tải lại trang.');
+        }
+
+        // Check wallet cap BEFORE deducting MyISAM VND so INT UNSIGNED can never overflow
+        $curTickets = kp_wheel_ticket_balance($db, $userId);
+        if ($curTickets + $ticketsQty > KP_WHEEL_MAX_TICKET_BALANCE) {
+            throw new RuntimeException('Số lượng Vé Quay trong tài khoản đã đạt giới hạn tối đa.');
+        }
+
+        if ($vndBefore < $vndCost) {
+            throw new RuntimeException('Số dư VNĐ không đủ để mua ' . $pkg['label'] . ' (cần ' . number_format($vndCost, 0, ',', '.') . 'đ, hiện có ' . number_format($vndBefore, 0, ',', '.') . 'đ).');
+        }
+        $vndAfterExpected = $vndBefore - $vndCost;
+
+        // 3. Write-ahead journal BEFORE touching MyISAM team_user.vnd
         try {
-            $db->prepare(kp_wheel_sql("UPDATE kp_lucky_wheel_ticket_orders SET status = 'failed', error_note = ? WHERE id = ?"))
-               ->execute(['Không đủ VNĐ hoặc tài khoản bị khóa lúc trừ tiền', $orderId]);
-        } catch (Throwable $ignore) {
+            $stIns = $db->prepare(kp_wheel_sql(
+                'INSERT INTO kp_lucky_wheel_ticket_orders (order_token, user_id, username, package_key, tickets_qty, vnd_cost, balance_before, balance_after, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            ));
+            $stIns->execute([$scopedToken, $userId, $username, $pkg['package_key'], $ticketsQty, $vndCost, $vndBefore, $vndAfterExpected, 'prepared']);
+            $orderId = (int) $db->lastInsertId();
+        } catch (PDOException $e) {
+            if (function_exists('kp_log')) kp_log('wheel ticket order journal insert failed', $e);
+            throw new RuntimeException('Phiên mua vé đã tồn tại hoặc máy chủ đang bận. Vui lòng tải lại trang.');
         }
-        throw new RuntimeException('Không đủ số dư VNĐ hoặc trạng thái tài khoản vừa thay đổi. Chưa trừ tiền.');
-    }
 
-    // 5. Mark debited (wrapped so MyISAM debit is never retried even if status write throws)
-    try {
-        $db->prepare(kp_wheel_sql("UPDATE kp_lucky_wheel_ticket_orders SET status = 'debited' WHERE id = ?"))->execute([$orderId]);
-    } catch (Throwable $markErr) {
-        if (function_exists('kp_log')) kp_log('wheel ticket order mark debited failed for #' . $orderId, $markErr);
-    }
+        // 4. Compare-and-set debit on MyISAM team_user.vnd (not rollbackable once executed!)
+        $stDebit = $db->prepare('UPDATE team_user SET vnd = vnd - ? WHERE id = ? AND ban = 0 AND vnd >= ?');
+        $stDebit->bindValue(1, $vndCost, PDO::PARAM_INT);
+        $stDebit->bindValue(2, $userId, PDO::PARAM_INT);
+        $stDebit->bindValue(3, $vndCost, PDO::PARAM_INT);
+        $stDebit->execute();
+        if ($stDebit->rowCount() !== 1) {
+            try {
+                $db->prepare(kp_wheel_sql("UPDATE kp_lucky_wheel_ticket_orders SET status = 'failed', error_note = ? WHERE id = ? AND status = 'prepared'"))
+                   ->execute(['Không đủ VNĐ hoặc tài khoản bị khóa lúc trừ tiền', $orderId]);
+            } catch (Throwable $ignore) {
+            }
+            throw new RuntimeException('Không đủ số dư VNĐ hoặc trạng thái tài khoản vừa thay đổi. Chưa trừ tiền.');
+        }
 
-    // 6. Credit InnoDB Spin Ticket wallet + ledger + mark completed atomically
-    $insertIgnore = kp_mailbox_is_sqlite($db) ? 'INSERT OR IGNORE INTO' : 'INSERT IGNORE INTO';
-    $forUpd = kp_wheel_for_update_clause($db, true);
+        // 5. Mark debited (wrapped so MyISAM debit is never retried even if status write throws)
+        try {
+            $db->prepare(kp_wheel_sql("UPDATE kp_lucky_wheel_ticket_orders SET status = 'debited' WHERE id = ? AND status = 'prepared'"))->execute([$orderId]);
+        } catch (Throwable $markErr) {
+            if (function_exists('kp_log')) kp_log('wheel ticket order mark debited failed for #' . $orderId, $markErr);
+        }
 
-    try {
-        $db->beginTransaction();
+        // 6. Credit InnoDB Spin Ticket wallet + ledger + mark completed atomically (guarded against concurrent reconcile!)
+        $insertIgnore = kp_mailbox_is_sqlite($db) ? 'INSERT OR IGNORE INTO' : 'INSERT IGNORE INTO';
+        $forUpd = kp_wheel_for_update_clause($db, true);
+        $orderRef = 'order:' . $orderId;
         $db->prepare(kp_wheel_sql($insertIgnore . ' kp_lucky_wheel_ticket_wallet (user_id, balance, total_bought, total_gifted, total_spent) VALUES (?, 0, 0, 0, 0)'))->execute([$userId]);
-        $stWal = $db->prepare(kp_wheel_sql('SELECT balance FROM kp_lucky_wheel_ticket_wallet WHERE user_id = ?' . $forUpd));
-        $stWal->execute([$userId]);
-        $tBefore = (int) ($stWal->fetchColumn() ?: 0);
-        $tAfter = $tBefore + $ticketsQty;
 
-        $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_ticket_wallet SET balance = balance + ?, total_bought = total_bought + ? WHERE user_id = ?'))
-           ->execute([$ticketsQty, $ticketsQty, $userId]);
-        $db->prepare(kp_wheel_sql('INSERT INTO kp_lucky_wheel_ticket_ledger (user_id, tickets_delta, balance_after, source_type, source_ref, vnd_amount, note) VALUES (?, ?, ?, ?, ?, ?, ?)'))
-           ->execute([
-               $userId,
-               $ticketsQty,
-               $tAfter,
-               'buy_vnd',
-               'order:' . $orderId,
-               $vndCost,
-               'Mua ' . $pkg['label'] . ' bằng ' . number_format($vndCost, 0, ',', '.') . 'đ',
-           ]);
-        $db->prepare(kp_wheel_sql("UPDATE kp_lucky_wheel_ticket_orders SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ?"))
-           ->execute([$orderId]);
-        $db->commit();
-    } catch (Throwable $creditErr) {
-        if ($db->inTransaction()) $db->rollBack();
-        if (function_exists('kp_log')) kp_log('wheel ticket credit failed after VND debit for order #' . $orderId, $creditErr);
         try {
-            $errNote = substr(preg_replace('/[\r\n\t]+/', ' ', $creditErr->getMessage()), 0, 240);
-            $db->prepare(kp_wheel_sql("UPDATE kp_lucky_wheel_ticket_orders SET status = 'needs_review', error_note = ? WHERE id = ?"))
-               ->execute([$errNote, $orderId]);
-        } catch (Throwable $ignore) {
+            $db->beginTransaction();
+            $stOrdLock = $db->prepare(kp_wheel_sql('SELECT status FROM kp_lucky_wheel_ticket_orders WHERE id = ?' . $forUpd));
+            $stOrdLock->execute([$orderId]);
+            $ordStatusNow = (string) ($stOrdLock->fetchColumn() ?: '');
+            if (!in_array($ordStatusNow, ['prepared', 'debited'], true)) {
+                throw new RuntimeException('Trạng thái đơn #' . $orderId . ' đã thay đổi (' . $ordStatusNow . ').');
+            }
+
+            $stDupCred = $db->prepare(kp_wheel_sql("SELECT 1 FROM kp_lucky_wheel_ticket_ledger WHERE source_ref = ? AND source_type IN ('buy_vnd', 'reconcile') LIMIT 1"));
+            $stDupCred->execute([$orderRef]);
+            if ($stDupCred->fetchColumn() !== false) {
+                throw new RuntimeException('Đơn #' . $orderId . ' đã được ghi nhận cộng vé trước đó.');
+            }
+
+            $stWal = $db->prepare(kp_wheel_sql('SELECT balance FROM kp_lucky_wheel_ticket_wallet WHERE user_id = ?' . $forUpd));
+            $stWal->execute([$userId]);
+            $tBefore = (int) ($stWal->fetchColumn() ?: 0);
+            if ($tBefore + $ticketsQty > KP_WHEEL_MAX_TICKET_BALANCE) {
+                throw new RuntimeException('Vượt quá giới hạn số dư Vé Quay tối đa.');
+            }
+            $tAfter = $tBefore + $ticketsQty;
+
+            $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_ticket_wallet SET balance = balance + ?, total_bought = total_bought + ? WHERE user_id = ?'))
+               ->execute([$ticketsQty, $ticketsQty, $userId]);
+            $db->prepare(kp_wheel_sql('INSERT INTO kp_lucky_wheel_ticket_ledger (user_id, tickets_delta, balance_after, source_type, source_ref, vnd_amount, note) VALUES (?, ?, ?, ?, ?, ?, ?)'))
+               ->execute([
+                   $userId,
+                   $ticketsQty,
+                   $tAfter,
+                   'buy_vnd',
+                   $orderRef,
+                   $vndCost,
+                   'Mua ' . $pkg['label'] . ' bằng ' . number_format($vndCost, 0, ',', '.') . 'đ',
+               ]);
+            $stDone = $db->prepare(kp_wheel_sql("UPDATE kp_lucky_wheel_ticket_orders SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('prepared', 'debited')"));
+            $stDone->execute([$orderId]);
+            if ($stDone->rowCount() !== 1) {
+                throw new RuntimeException('Không thể hoàn tất cập nhật đơn #' . $orderId . '.');
+            }
+            $db->commit();
+        } catch (Throwable $creditErr) {
+            if ($db->inTransaction()) $db->rollBack();
+            if (function_exists('kp_log')) kp_log('wheel ticket credit failed after VND debit for order #' . $orderId, $creditErr);
+            try {
+                $errNote = substr(preg_replace('/[\r\n\t]+/', ' ', $creditErr->getMessage()), 0, 240);
+                $db->prepare(kp_wheel_sql("UPDATE kp_lucky_wheel_ticket_orders SET status = 'needs_review', error_note = ? WHERE id = ? AND status IN ('prepared', 'debited')"))
+                   ->execute([$errNote, $orderId]);
+            } catch (Throwable $ignore) {
+            }
+            if (function_exists('kp_admin_notify')) {
+                kp_admin_notify(
+                    'Đơn mua Vé Quay cần đối soát',
+                    'Đơn #' . $orderId . ' (' . $username . ' mua ' . $ticketsQty . ' vé = ' . number_format($vndCost, 0, ',', '.') . 'đ) đã trừ VNĐ nhưng chưa cộng vé.',
+                    'payment',
+                    '/quan-tri/vong-quay'
+                );
+            }
+            throw new RuntimeException('Đã trừ ' . number_format($vndCost, 0, ',', '.') . 'đ nhưng hệ thống chưa cộng được Vé Quay. Đơn #' . $orderId . ' đã chuyển Admin đối soát cộng bù, vui lòng không mua lặp lại.');
         }
-        if (function_exists('kp_admin_notify')) {
-            kp_admin_notify(
-                'Đơn mua Vé Quay cần đối soát',
-                'Đơn #' . $orderId . ' (' . $username . ' mua ' . $ticketsQty . ' vé = ' . number_format($vndCost, 0, ',', '.') . 'đ) đã trừ VNĐ nhưng chưa cộng vé.',
-                'payment',
-                '/quan-tri/vong-quay'
-            );
-        }
-        throw new RuntimeException('Đã trừ ' . number_format($vndCost, 0, ',', '.') . 'đ nhưng hệ thống chưa cộng được Vé Quay. Đơn #' . $orderId . ' đã chuyển Admin đối soát cộng bù, vui lòng không mua lặp lại.');
+
+        // Re-read authoritative VND balance after debit
+        $stVndNow = $db->prepare('SELECT vnd FROM team_user WHERE id = ? LIMIT 1');
+        $stVndNow->execute([$userId]);
+        $vndNow = max(0, (int) ($stVndNow->fetchColumn() ?: 0));
+
+        return [
+            'ok' => true,
+            'replayed' => false,
+            'order_id' => $orderId,
+            'tickets_added' => $ticketsQty,
+            'vnd_spent' => $vndCost,
+            'ticket_balance' => $tAfter,
+            'vnd_balance' => $vndNow,
+            'next_token' => bin2hex(random_bytes(16)),
+        ];
+    } finally {
+        kp_wheel_release_user_lock($db, $lockName);
     }
-
-    // Re-read authoritative VND balance after debit
-    $stVndNow = $db->prepare('SELECT vnd FROM team_user WHERE id = ? LIMIT 1');
-    $stVndNow->execute([$userId]);
-    $vndNow = max(0, (int) ($stVndNow->fetchColumn() ?: 0));
-
-    return [
-        'ok' => true,
-        'replayed' => false,
-        'order_id' => $orderId,
-        'tickets_added' => $ticketsQty,
-        'vnd_spent' => $vndCost,
-        'ticket_balance' => $tAfter,
-        'vnd_balance' => $vndNow,
-        'next_token' => bin2hex(random_bytes(16)),
-    ];
 }
 
 /**
@@ -1587,10 +1674,27 @@ function kp_wheel_admin_reconcile_ticket_order(PDO $db, int $orderId, string $de
         $vnd = (int) $ord['vnd_cost'];
 
         if ($decision === 'grant') {
+            $stAccBan = $db->prepare('SELECT ban FROM team_user WHERE id = ? LIMIT 1');
+            $stAccBan->execute([$uid]);
+            $accBan = $stAccBan->fetchColumn();
+            if ($accBan === false || (int) $accBan !== 0) {
+                throw new RuntimeException('Tài khoản chủ đơn #' . $orderId . ' không tồn tại hoặc đang bị khóa (ban). Hãy mở khóa hoặc đóng đơn.');
+            }
+            $orderRef = 'order:' . $orderId;
+            $stDupCred = $db->prepare(kp_wheel_sql("SELECT 1 FROM kp_lucky_wheel_ticket_ledger WHERE source_ref = ? AND source_type IN ('buy_vnd', 'reconcile') LIMIT 1"));
+            $stDupCred->execute([$orderRef]);
+            if ($stDupCred->fetchColumn() !== false) {
+                throw new RuntimeException('Đơn #' . $orderId . ' đã từng được cộng vé trong sổ cái, chặn cộng trùng!');
+            }
+
             $db->prepare(kp_wheel_sql($insertIgnore . ' kp_lucky_wheel_ticket_wallet (user_id, balance, total_bought, total_gifted, total_spent) VALUES (?, 0, 0, 0, 0)'))->execute([$uid]);
             $stWal = $db->prepare(kp_wheel_sql('SELECT balance FROM kp_lucky_wheel_ticket_wallet WHERE user_id = ?' . $forUpd));
             $stWal->execute([$uid]);
-            $tAfter = (int) ($stWal->fetchColumn() ?: 0) + $qty;
+            $tBefore = (int) ($stWal->fetchColumn() ?: 0);
+            if ($tBefore + $qty > KP_WHEEL_MAX_TICKET_BALANCE) {
+                throw new RuntimeException('Số dư vé sau cộng vượt quá giới hạn cho phép.');
+            }
+            $tAfter = $tBefore + $qty;
 
             $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_ticket_wallet SET balance = balance + ?, total_bought = total_bought + ? WHERE user_id = ?'))
                ->execute([$qty, $qty, $uid]);
@@ -1600,7 +1704,7 @@ function kp_wheel_admin_reconcile_ticket_order(PDO $db, int $orderId, string $de
                    $qty,
                    $tAfter,
                    'reconcile',
-                   'order:' . $orderId,
+                   $orderRef,
                    $vnd,
                    'Admin ' . $adminName . ' đối soát cộng bù đơn #' . $orderId . ($cleanNote !== '' ? (' — ' . $cleanNote) : ''),
                ]);
@@ -1681,8 +1785,13 @@ function kp_wheel_admin_adjust_tickets(PDO $db, array $rawUsernames, string $mod
         if (!$row) {
             throw new InvalidArgumentException('Không tìm thấy tài khoản "' . $uname . '" trong hệ thống.');
         }
+        if ($mode === 'grant' && (int) $row['ban'] !== 0) {
+            throw new InvalidArgumentException('Tài khoản "' . $row['username'] . '" đang bị khóa (ban), không thể tặng Vé Quay.');
+        }
         $resolved[] = ['id' => (int) $row['id'], 'username' => (string) $row['username'], 'ban' => (int) $row['ban']];
     }
+    // Sort by user_id ASC so concurrent Admin adjustments never deadlock on wallet row locks.
+    usort($resolved, static fn(array $a, array $b): int => $a['id'] <=> $b['id']);
 
     $insertIgnore = kp_mailbox_is_sqlite($db) ? 'INSERT OR IGNORE INTO' : 'INSERT IGNORE INTO';
     $forUpd = kp_wheel_for_update_clause($db, true);
@@ -1699,6 +1808,9 @@ function kp_wheel_admin_adjust_tickets(PDO $db, array $rawUsernames, string $mod
             $before = (int) ($stWal->fetchColumn() ?: 0);
 
             if ($mode === 'grant') {
+                if ($before + $qty > KP_WHEEL_MAX_TICKET_BALANCE) {
+                    throw new RuntimeException('Tài khoản ' . $acc['username'] . ' vượt quá giới hạn số dư Vé Quay tối đa.');
+                }
                 $after = $before + $qty;
                 $db->prepare(kp_wheel_sql('UPDATE kp_lucky_wheel_ticket_wallet SET balance = balance + ?, total_gifted = total_gifted + ? WHERE user_id = ?'))
                    ->execute([$qty, $qty, $uid]);
@@ -2165,7 +2277,7 @@ function kp_wheel_admin_save_prize(PDO $db, array $input, ?int $id = null): int
     $title = kp_mailbox_clean_text((string) ($input['title'] ?? ''), 100);
     if ($title === '') $title = $autoTitle;
 
-    $itemClass = filter_var($input['item_class'] ?? -1, FILTER_VALIDATE_INT, ['options' => ['min_range' => -1, 'max_range' => 5]]);
+    $itemClass = filter_var($input['item_class'] ?? -1, FILTER_VALIDATE_INT, ['options' => ['min_range' => -1, 'max_range' => 4]]);
     if ($itemClass === false) $itemClass = -1;
     $isLocked = !empty($input['is_locked']) ? 1 : 0;
     $expireDays = filter_var($input['expire_days'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 3650]]);
