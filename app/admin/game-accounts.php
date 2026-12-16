@@ -66,7 +66,8 @@ try {
             $redirectId=$validId($_POST['account_id']??null);
             header('Location: /quan-tri/tai-khoan-game'.($redirectId?'?id='.$redirectId:''),true,303);
             exit;
-        }catch(RuntimeException $e){$error=$e->getMessage();}
+        }catch(PDOException $e){kp_log('game admin moderation db write failed',$e);$error='Không thể cập nhật trạng thái. Kiểm tra quyền ghi DB và bảng log quản trị.';}
+        catch(RuntimeException $e){$error=$e->getMessage();}
         catch(Throwable $e){kp_log('game admin moderation write failed',$e);$error='Không thể cập nhật trạng thái. Kiểm tra quyền ghi DB và bảng log quản trị.';}
     }
 } catch(Throwable $e) {
@@ -78,6 +79,8 @@ try {
 $totals=['accounts'=>0,'banned_accounts'=>0,'banned_chars'=>0];
 $users=[];$account=null;$chars=[];$audit=[];$pages=1;$matchCount=0;$protected=false;
 $bulkTargets=['account'=>[],'character'=>[]];
+$banReasons=['accounts'=>[],'characters'=>[]];
+$listBannedCharsByUser=[];
 if(!$dbError){
     try{
         $totals['accounts']=(int)$db->query('SELECT COUNT(*) FROM team_user')->fetchColumn();
@@ -131,6 +134,51 @@ if(!$dbError){
                 $audit=kp_game_moderation_history($db,$selected,60);
             }
         }
+        // Batch-load banned characters for listed accounts that have banned characters (for inline list preview)
+        $usersWithBannedChars=[];
+        foreach($users as $uRow){
+            if((int)($uRow['chars_banned']??0)>0)$usersWithBannedChars[]=(int)$uRow['id'];
+        }
+        if($usersWithBannedChars){
+            $phU=implode(',',array_fill(0,count($usersWithBannedChars),'?'));
+            $stBC=$db->prepare("SELECT id,charname,userId FROM tob_char WHERE userId IN ({$phU}) AND ban=1 ORDER BY id DESC");
+            $stBC->execute($usersWithBannedChars);
+            foreach($stBC->fetchAll(PDO::FETCH_ASSOC) as $bc){
+                $listBannedCharsByUser[(int)$bc['userId']][]=$bc;
+            }
+        }
+        // Single batched lookup of ban reasons across Web audit, MOD auto-ban logs, and in-game team_user.ban_reason
+        $reasonAccIds=[];$reasonAccNames=[];$reasonCharIds=[];$reasonCharOwners=[];
+        foreach($bulkTargets['account'] as $bt){
+            $btId=(int)$bt['id'];$reasonAccIds[]=$btId;$reasonAccNames[$btId]=(string)$bt['target_name'];
+        }
+        foreach($bulkTargets['character'] as $bt){
+            $cId=(int)$bt['id'];$oId=(int)($bt['owner_id']??0);
+            $reasonCharIds[]=$cId;
+            if($oId>0){$reasonCharOwners[$cId]=$oId;$reasonAccIds[]=$oId;$reasonAccNames[$oId]=(string)($bt['owner_name']??'');}
+        }
+        foreach($users as $uRow){
+            $uId=(int)$uRow['id'];
+            if((int)$uRow['ban']===1 || (int)$uRow['chars_banned']>0){
+                $reasonAccIds[]=$uId;$reasonAccNames[$uId]=(string)($uRow['username']??'');
+            }
+        }
+        foreach($listBannedCharsByUser as $ownerId=>$bChars){
+            foreach($bChars as $bc){
+                $cId=(int)$bc['id'];$reasonCharIds[]=$cId;$reasonCharOwners[$cId]=(int)$ownerId;
+            }
+        }
+        if($account){
+            $aId=(int)$account['id'];$reasonAccIds[]=$aId;$reasonAccNames[$aId]=(string)$account['username'];
+            foreach($chars as $cRow){
+                if((int)$cRow['ban']===1){
+                    $cId=(int)$cRow['id'];$reasonCharIds[]=$cId;$reasonCharOwners[$cId]=$aId;
+                }
+            }
+        }
+        if($reasonAccIds || $reasonCharIds){
+            $banReasons=kp_game_ban_reasons_map($db,$reasonAccIds,$reasonAccNames,$reasonCharIds,$reasonCharOwners);
+        }
     }catch(Throwable $e){
         kp_log('game admin user / character listing failed',$e);
         $dbError=true;
@@ -181,15 +229,18 @@ $banClass=function(int $ban): string {return $ban===0?'ok':($ban===1?'banned':'s
 <main class="shell gam-shell">
  <section class="welcome gam-welcome">
   <div><div class="eyebrow">PLAYER MODERATION / KPAH</div><h1>Quản lý <span>người chơi.</span></h1>
-  <p>Tài khoản và nhân vật có trạng thái ban riêng. Xem thông tin, xác minh nhân vật thuộc tài khoản và ghi nhận đầy đủ lịch sử xử lý.</p></div>
-  <span class="gam-readonly">Độc lập · Có nhật ký</span>
+  <p>Tài khoản và nhân vật có trạng thái ban riêng. Xem ngay lý do ban từ Web Admin, MOD Game hoặc In-game cùng danh sách tài khoản/nhân vật bị khóa.</p></div>
+  <div class="gam-welcome-actions">
+    <a class="gam-history-back" href="/quan-tri/lich-su-thao-tac">Lịch sử ban / mở ban ↗</a>
+    <span class="gam-readonly">Độc lập · Có nhật ký</span>
+  </div>
  </section>
  <?php if($notice): ?><div class="gam-alert success" role="status"><?= kp_e($notice) ?></div><?php endif; ?>
  <?php if($error): ?><div class="gam-alert danger" role="alert"><?= kp_e($error) ?></div><?php endif; ?>
  <section class="metrics gam-metrics" aria-label="Tổng quan quản lý người chơi">
-  <article class="metric"><div class="metric-top">Tài khoản game <span>♙</span></div><strong><?= $format($totals['accounts']) ?></strong><small>Tổng account trong database</small></article>
-  <article class="metric"><div class="metric-top">Account đang ban <span>!</span></div><strong><?= $format($totals['banned_accounts']) ?></strong><small>team_user.ban = 1</small></article>
-  <article class="metric"><div class="metric-top">Nhân vật đang ban <span>⚑</span></div><strong><?= $format($totals['banned_chars']) ?></strong><small>tob_char.ban = 1</small></article>
+  <a class="metric gam-metric-link<?= $state==='all'?' is-active':'' ?>" href="/quan-tri/tai-khoan-game"><div class="metric-top">Tài khoản game <span>♙</span></div><strong><?= $format($totals['accounts']) ?></strong><small>Tổng account trong database</small></a>
+  <a class="metric gam-metric-link<?= $state==='banned'?' is-active':'' ?>" href="/quan-tri/tai-khoan-game?state=banned"><div class="metric-top">Account đang ban <span>!</span></div><strong><?= $format($totals['banned_accounts']) ?></strong><small>team_user.ban = 1 · Bấm để lọc</small></a>
+  <a class="metric gam-metric-link<?= $state==='char_banned'?' is-active':'' ?>" href="/quan-tri/tai-khoan-game?state=char_banned"><div class="metric-top">Nhân vật đang ban <span>⚑</span></div><strong><?= $format($totals['banned_chars']) ?></strong><small>tob_char.ban = 1 · Bấm để lọc</small></a>
  </section>
  <section class="gam-panel gam-bulk-panel" aria-labelledby="gam-bulk-heading">
    <div class="gam-section-head"><div><span class="eyebrow">MỞ BAN HÀNG LOẠT / TOÀN SERVER</span><h2 id="gam-bulk-heading">Mở ban tất cả</h2></div><span class="gam-bulk-scope">Chỉ đối tượng đang ban = 1</span></div>
@@ -213,21 +264,40 @@ $banClass=function(int $ban): string {return $ban===0?'ok':($ban===1?'banned':'s
             <legend>Chọn <?= kp_e($meta['label']) ?> để mở ban</legend>
             <p class="gam-hint">Chỉ các mục được tích mới mở ban. Bỏ tích để <strong>giữ nguyên ban</strong> cho trường hợp đặc biệt. Mặc định chưa chọn ai.</p>
             <div class="gam-bulk-tools">
-              <input type="search" class="gam-bulk-search" data-bulk-search placeholder="Lọc tên / ID..." aria-label="Lọc danh sách <?= kp_e($meta['label']) ?>">
+              <input type="search" class="gam-bulk-search" data-bulk-search placeholder="Lọc tên, ID hoặc lý do ban..." aria-label="Lọc danh sách <?= kp_e($meta['label']) ?>">
               <button type="button" data-bulk-select="all">Chọn tất cả hiển thị</button>
               <button type="button" data-bulk-select="none">Bỏ chọn tất cả</button>
               <output class="gam-bulk-count" data-bulk-count>Đã chọn 0 / <?= $count ?></output>
             </div>
             <div class="gam-bulk-target-list">
               <?php foreach($bulkTargets[$type] as $target):
+                $tid=(int)$target['id'];
                 $label=(string)$target['target_name'];
                 $owner=(string)($target['owner_name']??'');
-                $searchText=$label.' '.$owner.' '.(int)$target['id'];
+                $reasonInfo=$type==='account'
+                    ? ($banReasons['accounts'][$tid]??null)
+                    : ($banReasons['characters'][$tid]??null);
+                $reasonText=$reasonInfo?(string)$reasonInfo['reason']:'';
+                $rawSearch=$label.' '.$owner.' '.$tid.' '.$reasonText.' '.($reasonInfo['source_label']??'');
+                $searchText=function_exists('mb_strtolower')?mb_strtolower($rawSearch,'UTF-8'):strtolower($rawSearch);
               ?>
-              <label class="gam-bulk-target" data-bulk-item data-search="<?= kp_e(strtolower($searchText)) ?>">
-                <input type="checkbox" name="selected_ids[]" value="<?= (int)$target['id'] ?>" data-bulk-checkbox>
-                <span><strong><?= kp_e($label) ?></strong>
-                  <small>#<?= (int)$target['id'] ?><?= $owner!==''?' · Tài khoản '.kp_e($owner):'' ?></small></span>
+              <label class="gam-bulk-target" data-bulk-item data-search="<?= kp_e($searchText) ?>">
+                <input type="checkbox" name="selected_ids[]" value="<?= $tid ?>" data-bulk-checkbox>
+                <span>
+                  <span class="gam-bulk-target-top">
+                    <strong><?= kp_e($label) ?></strong>
+                    <small>#<?= $tid ?><?= $owner!==''?' · TK '.kp_e($owner):'' ?></small>
+                  </span>
+                  <?php if($reasonInfo): ?>
+                    <span class="gam-bulk-reason">
+                      <span class="gam-reason-tag is-<?= kp_e($reasonInfo['source']) ?>"><?= kp_e($reasonInfo['source_label']) ?></span>
+                      <span class="gam-reason-copy"><?= kp_e($reasonText) ?></span>
+                      <?php if($reasonInfo['at']!==''): ?><small class="gam-reason-time"><?= kp_e($reasonInfo['at']) ?></small><?php endif; ?>
+                    </span>
+                  <?php else: ?>
+                    <span class="gam-bulk-reason is-empty"><span class="gam-reason-tag is-none">Chưa ghi lý do</span></span>
+                  <?php endif; ?>
+                </span>
                 <em>Giữ ban nếu bỏ chọn</em>
               </label>
               <?php endforeach; ?>
@@ -267,10 +337,37 @@ $banClass=function(int $ban): string {return $ban===0?'ok':($ban===1?'banned':'s
       <?php foreach($users as $u):
         $uid=(int)$u['id'];$ban=(int)$u['ban'];
         $link='/quan-tri/tai-khoan-game?'.http_build_query(['id'=>$uid,'q'=>$q,'state'=>$state],'','&',PHP_QUERY_RFC3986);
+        $accReason=$ban===1?($banReasons['accounts'][$uid]??null):null;
+        $bannedChars=$listBannedCharsByUser[$uid]??[];
       ?>
-       <a href="<?= kp_e($link) ?>" class="gam-account-item<?= $selected===$uid?' selected':'' ?>"<?= $selected===$uid?' aria-current="true"':'' ?>>
+       <a href="<?= kp_e($link) ?>" class="gam-account-item<?= $selected===$uid?' selected':'' ?><?= $ban===1?' is-banned-row':'' ?>"<?= $selected===$uid?' aria-current="true"':'' ?>>
         <span class="gam-avatar" aria-hidden="true"><?= kp_e(strtoupper(substr((string)$u['username'],0,1))) ?></span>
-        <span class="gam-account-main"><strong><?= kp_e($u['username']??('ID '.$uid)) ?></strong><small>#<?= $uid ?> · <?= (int)$u['chars_total'] ?> nhân vật · <?= (int)$u['chars_banned'] ?> đang ban</small></span>
+        <span class="gam-account-main">
+          <strong><?= kp_e($u['username']??('ID '.$uid)) ?></strong>
+          <small>#<?= $uid ?> · <?= (int)$u['chars_total'] ?> nhân vật · <?= (int)$u['chars_banned'] ?> đang ban</small>
+          <?php if($ban===1): ?>
+            <span class="gam-list-reason">
+              <?php if($accReason): ?>
+                <span class="gam-reason-tag is-<?= kp_e($accReason['source']) ?>"><?= kp_e($accReason['source_label']) ?></span>
+                <span><?= kp_e($accReason['reason']) ?></span>
+              <?php else: ?>
+                <span class="gam-reason-tag is-none">Chưa ghi lý do ban TK</span>
+              <?php endif; ?>
+            </span>
+          <?php endif; ?>
+          <?php if($bannedChars): ?>
+            <?php foreach(array_slice($bannedChars,0,2) as $bc):
+              $bcId=(int)$bc['id'];
+              $bcReason=$banReasons['characters'][$bcId]??null;
+            ?>
+              <span class="gam-list-reason is-char">
+                <span class="gam-reason-tag is-char">NV <?= kp_e((string)$bc['charname']) ?></span>
+                <span><?= $bcReason?kp_e($bcReason['reason']):'Đang ban (chưa ghi lý do)' ?></span>
+              </span>
+            <?php endforeach; ?>
+            <?php if(count($bannedChars)>2): ?><small class="gam-list-more">+<?= count($bannedChars)-2 ?> nhân vật bị ban khác…</small><?php endif; ?>
+          <?php endif; ?>
+        </span>
         <span class="gam-pill <?= $banClass($ban) ?>"><?= kp_e($banLabel($ban)) ?></span>
         <span class="gam-arrow">↗</span>
        </a>
@@ -284,9 +381,29 @@ $banClass=function(int $ban): string {return $ban===0?'ok':($ban===1?'banned':'s
     </section>
   </div>
   <div class="gam-right" id="chi-tiet">
-   <?php if($account): $accountBan=(int)$account['ban']; ?>
+   <?php if($account): $accountBan=(int)$account['ban']; $accountBanReason=$banReasons['accounts'][(int)$account['id']]??null; ?>
     <section class="gam-panel gam-account-detail">
       <div class="gam-section-head"><div><span class="eyebrow">HỒ SƠ / ACCOUNT #<?= (int)$account['id'] ?></span><h2><?= kp_e($account['username']) ?></h2></div><span class="gam-pill <?= $banClass($accountBan) ?>"><?= kp_e($banLabel($accountBan)) ?></span></div>
+      <?php if($accountBan===1): ?>
+       <div class="gam-ban-banner" role="note">
+         <div class="gam-ban-banner-head">
+           <strong>Lý do tài khoản đang bị ban</strong>
+           <?php if($accountBanReason): ?>
+             <span class="gam-reason-tag is-<?= kp_e($accountBanReason['source']) ?>"><?= kp_e($accountBanReason['source_label']) ?></span>
+           <?php else: ?>
+             <span class="gam-reason-tag is-none">Chưa có bản ghi</span>
+           <?php endif; ?>
+         </div>
+         <p class="gam-ban-banner-text"><?= $accountBanReason?kp_e($accountBanReason['reason']):'Chưa ghi nhận lý do ban trong nhật ký Web, MOD Game hay team_user.ban_reason (có thể khóa trực tiếp qua SQL).' ?></p>
+         <?php if($accountBanReason && ($accountBanReason['actor']!=='' || $accountBanReason['at']!=='')): ?>
+           <small class="gam-ban-banner-meta">
+             <?= $accountBanReason['actor']!==''?'Nguồn xử lý: '.kp_e($accountBanReason['actor']):'' ?>
+             <?= ($accountBanReason['actor']!=='' && $accountBanReason['at']!=='')?' · ':'' ?>
+             <?= $accountBanReason['at']!==''?'Thời gian: '.kp_e($accountBanReason['at']):'' ?>
+           </small>
+         <?php endif; ?>
+       </div>
+      <?php endif; ?>
       <div class="gam-facts">
        <div><span>ID tài khoản</span><strong>#<?= (int)$account['id'] ?></strong></div>
        <div><span>Game userid</span><strong><?= (int)$account['userid'] ?></strong></div>
@@ -351,9 +468,30 @@ $banClass=function(int $ban): string {return $ban===0?'ok':($ban===1?'banned':'s
       <?php foreach($chars as $c):
         $charId=(int)$c['id'];$charBan=(int)$c['ban'];$isPrivileged=(int)$c['isAdmin']!==0;
         $farmer=kp_farmer_points($c['pInfo']??null);
+        $charBanReason=$charBan===1?($banReasons['characters'][$charId]??null):null;
       ?>
-       <article class="gam-char">
+       <article class="gam-char<?= $charBan===1?' is-banned-char':'' ?>">
         <div class="gam-char-header"><div><strong><?= kp_e($c['charname']) ?></strong><span>#<?= $charId ?> · Cấp <?= (int)$c['lastLv'] ?> · Phái <?= (int)$c['class'] ?></span></div><span class="gam-pill <?= $banClass($charBan) ?>"><?= kp_e($banLabel($charBan,'character')) ?></span></div>
+        <?php if($charBan===1): ?>
+          <div class="gam-ban-banner is-compact" role="note">
+            <div class="gam-ban-banner-head">
+              <strong>Lý do nhân vật bị ban</strong>
+              <?php if($charBanReason): ?>
+                <span class="gam-reason-tag is-<?= kp_e($charBanReason['source']) ?>"><?= kp_e($charBanReason['source_label']) ?></span>
+              <?php else: ?>
+                <span class="gam-reason-tag is-none">Chưa có bản ghi</span>
+              <?php endif; ?>
+            </div>
+            <p class="gam-ban-banner-text"><?= $charBanReason?kp_e($charBanReason['reason']):'Chưa ghi nhận lý do ban riêng cho nhân vật này.' ?></p>
+            <?php if($charBanReason && ($charBanReason['actor']!=='' || $charBanReason['at']!=='')): ?>
+              <small class="gam-ban-banner-meta">
+                <?= $charBanReason['actor']!==''?kp_e($charBanReason['actor']):'' ?>
+                <?= ($charBanReason['actor']!=='' && $charBanReason['at']!=='')?' · ':'' ?>
+                <?= $charBanReason['at']!==''?kp_e($charBanReason['at']):'' ?>
+              </small>
+            <?php endif; ?>
+          </div>
+        <?php endif; ?>
         <div class="gam-char-stats">
           <div><span>Xu</span><strong><?= $format($c['gold']) ?></strong></div>
           <div><span>Lượng</span><strong><?= $format($c['luong']) ?></strong></div>

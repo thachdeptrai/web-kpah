@@ -38,11 +38,262 @@ function kp_game_moderation_ensure_log(PDO $db): void
 function kp_game_moderation_log_available(PDO $db): bool
 {
     try {
+        if (strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME)) === 'sqlite') {
+            $st = $db->query("SELECT name FROM sqlite_master WHERE type='table' AND name='kp_game_moderation_log' LIMIT 1");
+            return $st && $st->fetchColumn() !== false;
+        }
         return (bool)$db->query("SHOW TABLES LIKE 'kp_game_moderation_log'")->fetchColumn();
     } catch (Throwable $e) {
         kp_log('moderation log availability check failed', $e);
         return false;
     }
+}
+
+function kp_game_table_exists(PDO $db, string $table): bool
+{
+    if (!in_array($table, ['kp_game_moderation_log', 'mod_ban_logs', 'mod_auth_warnings'], true)) {
+        return false;
+    }
+    try {
+        if (strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME)) === 'sqlite') {
+            $st = $db->prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=? LIMIT 1");
+            $st->execute([$table]);
+            return $st->fetchColumn() !== false;
+        }
+        $st = $db->query("SHOW TABLES LIKE '" . $table . "'");
+        return $st && $st->fetchColumn() !== false;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+function kp_game_table_has_column(PDO $db, string $table, string $column): bool
+{
+    if (!in_array($table, ['team_user', 'tob_char'], true) || !in_array($column, ['ban_reason'], true)) {
+        return false;
+    }
+    try {
+        if (strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME)) === 'sqlite') {
+            $cols = $db->query("PRAGMA table_info({$table})")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($cols as $c) {
+                if (($c['name'] ?? '') === $column) return true;
+            }
+            return false;
+        }
+        $st = $db->query("SHOW COLUMNS FROM `{$table}` LIKE '" . $column . "'");
+        return $st && $st->fetchColumn() !== false;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+/**
+ * Batch-resolve latest ban reasons for accounts & characters across all known KPAH sources:
+ *   1. kp_game_moderation_log (web admin bans for accounts & individual characters)
+ *   2. mod_ban_logs (game server auto-ban / MOD security logs)
+ *   3. team_user.ban_reason (optional column written by in-game GM ban menu)
+ *
+ * Uses bounded IN (...) queries (zero N+1), strictly read-only, degrades gracefully if
+ * optional tables or columns are absent.
+ *
+ * @param int[] $accountIds
+ * @param array<int,string> $accountUsernames map of accountId => username
+ * @param int[] $charIds
+ * @param array<int,int> $charOwnerMap map of charId => owner accountId
+ * @return array{accounts:array<int,array<string,string>>,characters:array<int,array<string,string>>}
+ */
+function kp_game_ban_reasons_map(
+    PDO $db,
+    array $accountIds,
+    array $accountUsernames = [],
+    array $charIds = [],
+    array $charOwnerMap = []
+): array {
+    $accIds = array_values(array_unique(array_filter(array_map('intval', array_merge($accountIds, array_values($charOwnerMap))), static fn($v) => $v > 0)));
+    $chrIds = array_values(array_unique(array_filter(array_map('intval', $charIds), static fn($v) => $v > 0)));
+
+    $webAccounts = [];
+    $webChars = [];
+    $modAccounts = [];
+    $colAccounts = [];
+
+    // 1. Web moderation log (latest applied ban per target)
+    if (($accIds || $chrIds) && kp_game_table_exists($db, 'kp_game_moderation_log')) {
+        try {
+            if ($accIds) {
+                $ph = implode(',', array_fill(0, count($accIds), '?'));
+                $st = $db->prepare(
+                    "SELECT target_id, reason, admin_name, created_at
+                     FROM kp_game_moderation_log
+                     WHERE target_type = 'account' AND new_ban = 1 AND result = 'applied'
+                       AND target_id IN ({$ph})
+                     ORDER BY id DESC"
+                );
+                $st->execute($accIds);
+                foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                    $tid = (int) $r['target_id'];
+                    if (!isset($webAccounts[$tid]) && trim((string) $r['reason']) !== '') {
+                        $webAccounts[$tid] = [
+                            'reason' => trim((string) $r['reason']),
+                            'source' => 'web',
+                            'source_label' => 'Web Admin',
+                            'actor' => trim((string) ($r['admin_name'] ?? '')),
+                            'at' => (string) ($r['created_at'] ?? ''),
+                        ];
+                    }
+                }
+            }
+            if ($chrIds) {
+                $ph = implode(',', array_fill(0, count($chrIds), '?'));
+                $st = $db->prepare(
+                    "SELECT target_id, reason, admin_name, created_at
+                     FROM kp_game_moderation_log
+                     WHERE target_type = 'character' AND new_ban = 1 AND result = 'applied'
+                       AND target_id IN ({$ph})
+                     ORDER BY id DESC"
+                );
+                $st->execute($chrIds);
+                foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                    $tid = (int) $r['target_id'];
+                    if (!isset($webChars[$tid]) && trim((string) $r['reason']) !== '') {
+                        $webChars[$tid] = [
+                            'reason' => trim((string) $r['reason']),
+                            'source' => 'web',
+                            'source_label' => 'Web Admin',
+                            'actor' => trim((string) ($r['admin_name'] ?? '')),
+                            'at' => (string) ($r['created_at'] ?? ''),
+                        ];
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            kp_log('ban reason lookup kp_game_moderation_log failed', $e);
+        }
+    }
+
+    // 2. Game MOD auto-ban logs (mod_ban_logs)
+    if ($accIds && kp_game_table_exists($db, 'mod_ban_logs')) {
+        try {
+            // Ensure we have lowercase usernames for matching rows where account_id IS NULL
+            $unameToId = [];
+            foreach ($accountUsernames as $aid => $uname) {
+                $k = strtolower(trim((string) $uname));
+                if ((int) $aid > 0 && $k !== '') {
+                    $unameToId[$k] = (int) $aid;
+                }
+            }
+            $missingNames = array_values(array_diff($accIds, array_keys($accountUsernames)));
+            if ($missingNames) {
+                $phM = implode(',', array_fill(0, count($missingNames), '?'));
+                $stM = $db->prepare("SELECT id, username FROM team_user WHERE id IN ({$phM})");
+                $stM->execute($missingNames);
+                foreach ($stM->fetchAll(PDO::FETCH_ASSOC) as $ur) {
+                    $k = strtolower(trim((string) ($ur['username'] ?? '')));
+                    if ($k !== '') $unameToId[$k] = (int) $ur['id'];
+                }
+            }
+
+            $phId = implode(',', array_fill(0, count($accIds), '?'));
+            $params = $accIds;
+            $cond = "account_id IN ({$phId})";
+            $lowerNames = array_keys($unameToId);
+            if ($lowerNames) {
+                $phNm = implode(',', array_fill(0, count($lowerNames), '?'));
+                $cond .= " OR (account_id IS NULL AND LOWER(username) IN ({$phNm}))";
+                $params = array_merge($params, $lowerNames);
+            }
+            $st = $db->prepare(
+                "SELECT account_id, username, ban_reason, mod_ver, warn_count, banned_at
+                 FROM mod_ban_logs
+                 WHERE {$cond}
+                 ORDER BY banned_at DESC, id DESC"
+            );
+            $st->execute($params);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $aid = (int) ($r['account_id'] ?? 0);
+                if ($aid < 1) {
+                    $aid = $unameToId[strtolower(trim((string) ($r['username'] ?? '')))] ?? 0;
+                }
+                if ($aid > 0 && !isset($modAccounts[$aid]) && trim((string) ($r['ban_reason'] ?? '')) !== '') {
+                    $ver = trim((string) ($r['mod_ver'] ?? ''));
+                    $modAccounts[$aid] = [
+                        'reason' => trim((string) $r['ban_reason']),
+                        'source' => 'mod',
+                        'source_label' => 'MOD Game',
+                        'actor' => $ver !== '' ? ('MOD ' . $ver) : 'Auto-Ban Game',
+                        'at' => (string) ($r['banned_at'] ?? ''),
+                    ];
+                }
+            }
+        } catch (Throwable $e) {
+            kp_log('ban reason lookup mod_ban_logs failed', $e);
+        }
+    }
+
+    // 3. Optional team_user.ban_reason (written by in-game GM ban menu)
+    if ($accIds && kp_game_table_has_column($db, 'team_user', 'ban_reason')) {
+        try {
+            $ph = implode(',', array_fill(0, count($accIds), '?'));
+            $st = $db->prepare("SELECT id, ban_reason FROM team_user WHERE id IN ({$ph})");
+            $st->execute($accIds);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $aid = (int) $r['id'];
+                $reason = trim((string) ($r['ban_reason'] ?? ''));
+                if ($reason !== '') {
+                    $colAccounts[$aid] = [
+                        'reason' => $reason,
+                        'source' => 'game',
+                        'source_label' => 'Trong game',
+                        'actor' => 'Game Server',
+                        'at' => '',
+                    ];
+                }
+            }
+        } catch (Throwable $e) {
+            kp_log('ban reason lookup team_user.ban_reason failed', $e);
+        }
+    }
+
+    // Resolve best reason per account (newest between Web & MOD, fallback to team_user.ban_reason)
+    $accountsOut = [];
+    foreach ($accIds as $aid) {
+        $web = $webAccounts[$aid] ?? null;
+        $mod = $modAccounts[$aid] ?? null;
+        $col = $colAccounts[$aid] ?? null;
+        if ($web && $mod) {
+            $webTs = strtotime($web['at']) ?: 0;
+            $modTs = strtotime($mod['at']) ?: 0;
+            $accountsOut[$aid] = $modTs >= $webTs ? $mod : $web;
+        } elseif ($web) {
+            $accountsOut[$aid] = $web;
+        } elseif ($mod) {
+            $accountsOut[$aid] = $mod;
+        } elseif ($col) {
+            $accountsOut[$aid] = $col;
+        }
+    }
+
+    // Resolve best reason per character (character-specific Web ban first; fallback to owning account's game/MOD/account ban)
+    $charsOut = [];
+    foreach ($chrIds as $cid) {
+        if (isset($webChars[$cid])) {
+            $charsOut[$cid] = $webChars[$cid];
+            continue;
+        }
+        $ownerId = (int) ($charOwnerMap[$cid] ?? 0);
+        if ($ownerId > 0 && isset($accountsOut[$ownerId])) {
+            $parent = $accountsOut[$ownerId];
+            $charsOut[$cid] = [
+                'reason' => $parent['reason'],
+                'source' => $parent['source'],
+                'source_label' => $parent['source_label'] . ' (theo TK)',
+                'actor' => $parent['actor'],
+                'at' => $parent['at'],
+            ];
+        }
+    }
+
+    return ['accounts' => $accountsOut, 'characters' => $charsOut];
 }
 
 function kp_game_moderation_history(PDO $db, int $accountId, int $limit = 60): array
@@ -179,7 +430,7 @@ function kp_game_moderation_bulk_targets(PDO $db, string $type): array
                 AND NOT EXISTS (SELECT 1 FROM tob_char c WHERE c.userId=u.id AND c.isAdmin<>0)
                 ORDER BY u.id ASC';
     } elseif ($type === 'character') {
-        $sql = 'SELECT c.id,c.charname AS target_name,u.username AS owner_name
+        $sql = 'SELECT c.id,c.charname AS target_name,c.userId AS owner_id,u.username AS owner_name
                 FROM tob_char c
                 INNER JOIN team_user u ON u.id=c.userId
                 WHERE c.ban=1 AND c.isAdmin=0

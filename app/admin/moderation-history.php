@@ -34,26 +34,27 @@ try{
             COALESCE(SUM(CASE WHEN created_at>=CURDATE() THEN 1 ELSE 0 END),0) AS today
             FROM kp_game_moderation_log")->fetch(PDO::FETCH_ASSOC);
         $where=[];$params=[];
-        if($type!=='all'){$where[]='target_type=?';$params[]=$type;}
-        if($action==='ban'){$where[]='new_ban=1';}
-        elseif($action==='unban'){$where[]='new_ban=0';}
-        if($status!=='all'){$where[]='result=?';$params[]=$status;}
+        if($type!=='all'){$where[]='l.target_type=?';$params[]=$type;}
+        if($action==='ban'){$where[]='l.new_ban=1';}
+        elseif($action==='unban'){$where[]='l.new_ban=0';}
+        if($status!=='all'){$where[]='l.result=?';$params[]=$status;}
         if($q!==''){
             $search='%'.str_replace(['!','%','_'],['!!','!%','!_'],$q).'%';
-            $where[]="(target_name LIKE ? ESCAPE '!' OR admin_name LIKE ? ESCAPE '!'"
-                .(ctype_digit($q) && strlen($q)<11?' OR target_id=? OR owner_id=?':'').')';
-            $params[]=$search;$params[]=$search;
+            $where[]="(l.target_name LIKE ? ESCAPE '!' OR l.admin_name LIKE ? ESCAPE '!' OR l.reason LIKE ? ESCAPE '!' OR u.username LIKE ? ESCAPE '!'"
+                .(ctype_digit($q) && strlen($q)<11?' OR l.target_id=? OR l.owner_id=?':'').')';
+            $params[]=$search;$params[]=$search;$params[]=$search;$params[]=$search;
             if(ctype_digit($q) && strlen($q)<11){$params[]=(int)$q;$params[]=(int)$q;}
         }
         $sql=$where?' WHERE '.implode(' AND ',$where):'';
-        $st=$db->prepare('SELECT COUNT(*) FROM kp_game_moderation_log'.$sql);
+        $st=$db->prepare('SELECT COUNT(*) FROM kp_game_moderation_log l LEFT JOIN team_user u ON u.id=l.owner_id'.$sql);
         $st->execute($params);
         $total=(int)$st->fetchColumn();
         $pages=max(1,(int)ceil($total/$perPage));
         $page=min($page,$pages);
-        $st=$db->prepare('SELECT id,admin_name,target_type,target_id,target_name,owner_id,
-                 old_ban,new_ban,reason,result,created_at,completed_at
-                 FROM kp_game_moderation_log'.$sql.' ORDER BY id DESC LIMIT ? OFFSET ?');
+        $st=$db->prepare('SELECT l.id,l.admin_name,l.target_type,l.target_id,l.target_name,l.owner_id,
+                 u.username AS owner_username,
+                 l.old_ban,l.new_ban,l.reason,l.result,l.created_at,l.completed_at
+                 FROM kp_game_moderation_log l LEFT JOIN team_user u ON u.id=l.owner_id'.$sql.' ORDER BY l.id DESC LIMIT ? OFFSET ?');
         $i=1;
         foreach($params as $value)$st->bindValue($i++,$value,is_int($value)?PDO::PARAM_INT:PDO::PARAM_STR);
         $st->bindValue($i++,$perPage,PDO::PARAM_INT);
@@ -106,7 +107,7 @@ $fmt=function($value): string{return number_format((int)$value,0,',','.');};
   <section class="gam-panel gam-history-filter">
     <div class="gam-section-head"><div><span class="eyebrow">BỘ LỌC</span><h2>Tìm theo người sửa hoặc đối tượng</h2></div><small><?= $fmt($total) ?> kết quả</small></div>
     <form action="/quan-tri/lich-su-thao-tac" method="get" class="gam-history-form">
-       <label><span>Admin / tài khoản / nhân vật / ID</span><input type="search" name="q" maxlength="60" value="<?= kp_e($q) ?>" placeholder="Nhập tên hoặc ID để tra cứu..."></label>
+       <label><span>Admin / tài khoản / nhân vật / lý do / ID</span><input type="search" name="q" maxlength="60" value="<?= kp_e($q) ?>" placeholder="Nhập tên, lý do ban hoặc ID để tra cứu..."></label>
        <label><span>Đối tượng</span><select name="type">
          <?php foreach(['all'=>'Tất cả','account'=>'Tài khoản','character'=>'Nhân vật'] as $v=>$label): ?><option value="<?= kp_e($v) ?>"<?= $type===$v?' selected':'' ?>><?= kp_e($label) ?></option><?php endforeach; ?>
        </select></label>
@@ -133,7 +134,7 @@ $fmt=function($value): string{return number_format((int)$value,0,',','.');};
        <tr><td data-label="Thời gian"><time datetime="<?= kp_e($r['created_at']) ?>"><?= kp_e($r['created_at']) ?></time></td>
         <td data-label="Admin" class="gam-history-admin"><?= kp_e($r['admin_name']) ?></td>
         <td data-label="Loại" ><span class="gam-history-type"><?= kp_e($name) ?></span></td>
-        <td data-label="Đối tượng"><strong><?= kp_e($r['target_name']) ?></strong><small>#<?= (int)$r['target_id'] ?></small></td>
+        <td data-label="Đối tượng"><strong><?= kp_e($r['target_name']) ?></strong><small>#<?= (int)$r['target_id'] ?><?php if($r['target_type']==='character' && !empty($r['owner_username'])): ?> · TK <?= kp_e((string)$r['owner_username']) ?><?php endif; ?></small></td>
         <td data-label="Trước → Sau"><span class="gam-history-transition"><?= (int)$r['old_ban'] ?> → <?= $to ?></span><span class="gam-pill <?= $to===0?'ok':'banned' ?>"><?= $to===0?'Mở ban':'Ban' ?></span></td>
         <td data-label="Lý do" class="gam-history-reason"><?= kp_e($r['reason']) ?></td>
         <td data-label="Kết quả"><span class="gam-history-status <?= $applied?'ok':'special' ?>"><?= $applied?'Thành công':($r['result']==='pending'?'Chờ xử lý':'Xung đột') ?></span></td>

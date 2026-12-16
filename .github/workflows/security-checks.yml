@@ -19,6 +19,7 @@ on:
       - 'tests/giftcode_history_view_smoke.php'
       - 'tests/combo_shop_smoke.php'
       - 'tests/vnd_exchange_mailbox_smoke.php'
+      - 'tests/ban_reasons_smoke.php'
       - 'assets/js/admin-giftcode-builder.js'
       - 'assets/js/admin-combo-builder.js'
       - 'assets/js/combo-shop.js'
@@ -46,6 +47,7 @@ on:
       - 'tests/giftcode_history_view_smoke.php'
       - 'tests/combo_shop_smoke.php'
       - 'tests/vnd_exchange_mailbox_smoke.php'
+      - 'tests/ban_reasons_smoke.php'
       - 'assets/js/admin-giftcode-builder.js'
       - 'assets/js/admin-combo-builder.js'
       - 'assets/js/combo-shop.js'
@@ -102,6 +104,8 @@ jobs:
         run: php tests/combo_shop_smoke.php
       - name: VND wallet exchange mailbox delivery smoke tests
         run: php tests/vnd_exchange_mailbox_smoke.php
+      - name: Admin ban reason viewer smoke tests
+        run: php tests/ban_reasons_smoke.php
       - name: Guard public checkout of secret files
         shell: bash
         run: |
