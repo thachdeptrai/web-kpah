@@ -533,7 +533,9 @@ function makeEl(tag, id, canvasTexts) {
   assert.equal(lastBody.pool, 'ticket', 'Ticket Wheel sends pool=ticket to spin API');
   assert.equal(tkBal.textContent, '9', 'Ticket balance decrements to 9 after x1 spin');
   assert.equal(pityCountEl.textContent, '50');
-  assert.ok(pityRemain.textContent.includes('Đỏ') && pityRemain.textContent.includes('tăng tỉ lệ'), 'Red-only Soft Pity zone hint renders cleanly');
+  assert.ok(pityRemain.textContent.includes('Đỏ') && !pityRemain.textContent.includes('%') && !pityRemain.textContent.includes('tỉ lệ'), 'Red-only pity UI hides drop-rate percentages');
+  const tileTooltips = board.children.map(t => t.title || '').join(' | ');
+  assert.ok(!tileTooltips.includes('Tỉ lệ:') && !tileTooltips.includes('%'), 'Matrix slot tooltips hide drop-rate percentages');
 }
 
 // 4. Verify Admin Item Attribute Builder & Live VNĐ/Red Estimator in admin-reward-picker.js

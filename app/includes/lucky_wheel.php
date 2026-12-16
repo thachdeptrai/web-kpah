@@ -1393,8 +1393,6 @@ function kp_wheel_format_spin_response(array $rows, int $balance, bool $replayed
         'pity_count' => $pityCount,
         'pity_target' => (int) ($cfg['pity_target'] ?? ($pool === 'ticket' ? 60 : KP_WHEEL_PITY_THRESHOLD)),
         'pity_mode' => (string) ($cfg['pity_mode'] ?? ($pool === 'ticket' ? 'red_only' : 'gold_or_red')),
-        'soft_pity_start' => (int) ($cfg['soft_pity_start'] ?? 0),
-        'soft_pity_step_bp' => (int) ($cfg['soft_pity_step_bp'] ?? 0),
         'win_count' => $winCount,
         'next_token' => bin2hex(random_bytes(16)),
         'results' => $items,

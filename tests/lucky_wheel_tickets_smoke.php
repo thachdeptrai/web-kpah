@@ -64,6 +64,11 @@ foreach ([
     lwt_ok(!preg_match('/\bstyle\s*=|\.style\.|\bonsubmit\s*=|\bonclick\s*=|\.innerHTML\s*=/', $src), 'strict CSP compliance in ' . $f);
 }
 
+$playerWheelSrc = (string) file_get_contents(KP_ROOT . '/app/pages/lucky-wheel.php');
+foreach (['mw-open-odds', 'mw-odds-modal', 'Tỉ lệ:', 'missPercent', 'microUnits', 'softPityStepBp'] as $hiddenToken) {
+    lwt_ok(strpos($playerWheelSrc, $hiddenToken) === false, 'player /vong-quay hides drop-rate token ' . $hiddenToken);
+}
+
 // 2. SQL qualification for all 5 new ticket tables
 foreach (['ticket_pity', 'ticket_shop', 'ticket_wallet', 'ticket_ledger', 'ticket_orders'] as $tbl) {
     $full = 'kp_lucky_wheel_' . $tbl;

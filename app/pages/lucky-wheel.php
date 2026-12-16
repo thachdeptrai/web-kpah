@@ -49,8 +49,6 @@ $unclaimedCount = 0;
 $pityCount = 0;
 $pityTarget = KP_WHEEL_PITY_THRESHOLD;
 $pityMode = 'gold_or_red';
-$softPityStart = 0;
-$softPityStepBp = 0;
 $hallOfFame = [];
 $myHistory = [];
 $myTicketLedger = [];
@@ -82,8 +80,6 @@ try {
 
     $pityMode = (string) ($config['pity_mode'] ?? ($activePool === 'ticket' ? 'red_only' : 'gold_or_red'));
     $pityTarget = (int) ($config['pity_target'] ?? ($activePool === 'ticket' ? 60 : KP_WHEEL_PITY_THRESHOLD));
-    $softPityStart = (int) ($config['soft_pity_start'] ?? 0);
-    $softPityStepBp = (int) ($config['soft_pity_step_bp'] ?? 0);
 
     if ($isLoggedIn) {
         $chars = kp_mailbox_user_characters($db, (int) $user['id']);
@@ -111,8 +107,6 @@ try {
             $pityCount = (int) ($pityInfo['pity_count'] ?? 0);
             $pityTarget = (int) ($pityInfo['pity_target'] ?? $pityTarget);
             $pityMode = (string) ($pityInfo['pity_mode'] ?? $pityMode);
-            $softPityStart = (int) ($pityInfo['soft_pity_start'] ?? $softPityStart);
-            $softPityStepBp = (int) ($pityInfo['soft_pity_step_bp'] ?? $softPityStepBp);
         } catch (Throwable $pityErr) {
             kp_log('lucky wheel pity check skipped', $pityErr);
         }
@@ -131,7 +125,7 @@ $unitLabel = $isTicketPool ? 'Vé Quay' : 'Point';
 $pityEnabled = ($pityMode !== 'off' && $pityTarget > 0);
 $pityTargetLabel = $pityMode === 'red_only' ? 'Đỏ' : 'Vàng hoặc Đỏ';
 
-// Build client-safe prize list for the 3 UI renderers (Matrix, Radial Wheel, Gacha Strip)
+// Build client-safe prize list for the 3 UI renderers (Matrix, Radial Wheel, Gacha Strip) — drop rates stay server-side only.
 $clientPrizes = [];
 foreach ($odds['prizes'] as $p) {
     $rKey = (string) ($p['rarity'] ?? 'gray');
@@ -143,8 +137,6 @@ foreach ($odds['prizes'] as $p) {
         'rarityLabel' => $rMeta['short'],
         'icon' => (string) ($p['icon_url'] ?? ''),
         'kind' => (string) ($p['reward_kind'] ?? ''),
-        'percent' => (float) ($p['percent'] ?? 0),
-        'microUnits' => (int) ($p['micro_units'] ?? 0),
         'inStock' => !empty($p['in_stock']),
         'stock' => $p['stock'] !== null ? (int) $p['stock'] : null,
         'attrLabels' => is_array($p['attr_labels'] ?? null) ? $p['attr_labels'] : [],
@@ -173,13 +165,9 @@ $wheelPayload = [
     'active' => (int) ($config['is_active'] ?? 0) === 1,
     'costX1' => (int) ($config['cost_x1'] ?? ($isTicketPool ? 1 : 10)),
     'costX10' => (int) ($config['cost_x10'] ?? ($isTicketPool ? 10 : 90)),
-    'missPercent' => (float) ($odds['miss_percent'] ?? 80),
-    'missUnits' => (int) ($odds['miss_units'] ?? 800000),
     'pityCount' => $pityCount,
     'pityTarget' => $pityTarget,
     'pityMode' => $pityMode,
-    'softPityStart' => $softPityStart,
-    'softPityStepBp' => $softPityStepBp,
     'ticketShop' => [
         'active' => (int) ($ticketShop['is_active'] ?? 1) === 1,
         'price1' => $p1Price,
@@ -313,7 +301,6 @@ if ($isLoggedIn) {
                 <input type="checkbox" id="mw-skip-anim">
                 <span>Bỏ qua hiệu ứng</span>
             </label>
-            <button type="button" class="mw-btn-odds" id="mw-open-odds">Tỉ lệ % công khai</button>
         </div>
     </section>
 
@@ -354,22 +341,18 @@ if ($isLoggedIn) {
                     </div>
                 </div>
 
-                <!-- Configurable Hard + Soft Pity Progress Bar (Real Spins Only) -->
+                <!-- Configurable Pity Progress Bar (Real Spins Only) -->
                 <?php
                 $pityDisplay = $pityEnabled ? min($pityTarget, max(0, $pityCount)) : 0;
                 $pityRemain = $pityEnabled ? max(1, $pityTarget - $pityCount) : 0;
-                $inSoftZone = $pityEnabled && $softPityStart > 0 && $softPityStepBp > 0 && ($pityCount + 1) >= $softPityStart;
                 ?>
-                <div class="mw-pity-box<?= $isLoggedIn && $pityEnabled && ($pityCount >= ($pityTarget - 10) || $inSoftZone) ? ' is-near' : '' ?><?= $pityMode === 'red_only' ? ' mw-pity-box--red' : '' ?>" id="mw-pity-box"<?= !$pityEnabled ? ' hidden' : '' ?> aria-label="Tiến độ bảo hiểm nổ hũ">
+                <div class="mw-pity-box<?= $isLoggedIn && $pityEnabled && $pityCount >= ($pityTarget - 10) ? ' is-near' : '' ?><?= $pityMode === 'red_only' ? ' mw-pity-box--red' : '' ?>" id="mw-pity-box"<?= !$pityEnabled ? ' hidden' : '' ?> aria-label="Tiến độ bảo hiểm nổ hũ">
                     <div class="mw-pity-head">
                         <span class="mw-pity-title">
                             <?php if ($pityMode === 'red_only'): ?>
                                 ★ BẢO HIỂM ĐỎ · ĐỦ <?= (int) $pityTarget ?> LƯỢT CHẮC CHẮN 100% VẬT PHẨM ĐỎ
                             <?php else: ?>
                                 ★ BẢO HIỂM NỔ HŨ · ĐỦ <?= (int) $pityTarget ?> LƯỢT CHẮC CHẮN 100% VÀNG HOẶC ĐỎ
-                            <?php endif; ?>
-                            <?php if ($softPityStart > 0 && $softPityStepBp > 0): ?>
-                                <em class="mw-soft-pity-chip">Tăng tỉ lệ từ lượt <?= (int) $softPityStart ?> (+<?= number_format($softPityStepBp / 100, 1, ',', '.') ?>%/lượt)</em>
                             <?php endif; ?>
                         </span>
                         <?php if ($isLoggedIn): ?>
@@ -435,7 +418,6 @@ if ($isLoggedIn) {
                 <span class="mw-eyebrow">DANH MỤC PHẦN THƯỞNG · <?= $isTicketPool ? 'VÒNG VÉ QUAY' : 'VÒNG POINT' ?></span>
                 <h2 id="mw-showcase-title">Các vật phẩm <em>trên bàn quay</em></h2>
             </div>
-            <span class="mw-odds-note">Ô Chúc may mắn lần sau: <b><?= number_format((float) $odds['miss_percent'], 2, ',', '.') ?>%</b></span>
         </div>
         <div class="mw-prize-grid">
             <?php foreach ($clientPrizes as $cp): ?>
@@ -460,8 +442,10 @@ if ($isLoggedIn) {
                     <small class="mw-prize-meta">
                         <?php if (!$cp['inStock']): ?>
                             ĐÃ HẾT QUÀ
+                        <?php elseif ($cp['stock'] !== null): ?>
+                            Còn <?= (int) $cp['stock'] ?>
                         <?php else: ?>
-                            Tỉ lệ: <?= number_format($cp['percent'], 2, ',', '.') ?>%<?= $cp['stock'] !== null ? (' · Còn ' . $cp['stock']) : '' ?>
+                            Sẵn có
                         <?php endif; ?>
                     </small>
                 </div>
@@ -644,42 +628,6 @@ if ($isLoggedIn) {
             <div class="mw-modal-actions">
                 <a href="/hom-thu" class="mw-btn-primary" id="mw-result-mail-link">Xem Hòm Thư Web ↗</a>
                 <button type="button" class="mw-btn-ghost" data-modal-close>Đóng / Quay tiếp</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Transparent Odds Modal -->
-<div class="mw-modal" id="mw-odds-modal" role="dialog" aria-modal="true" aria-labelledby="mw-odds-title" hidden>
-    <div class="mw-modal-backdrop" data-modal-close></div>
-    <div class="mw-modal-card">
-        <div class="mw-modal-core">
-            <span class="mw-eyebrow">MINH BẠCH XÁC SUẤT · <?= $isTicketPool ? 'VÒNG VÉ QUAY' : 'VÒNG POINT' ?></span>
-            <h3 id="mw-odds-title">Cơ cấu tỉ lệ theo Bậc Màu</h3>
-            <p class="mw-odds-desc">
-                Mỗi bậc màu có quỹ % cố định do hệ thống cấu hình; các vật phẩm còn hàng cùng màu chia đều quỹ % của màu đó. Bậc màu chưa có vật phẩm sẽ hoàn trả tỉ lệ về ô Chúc may mắn lần sau.
-                <?php if ($pityEnabled): ?>
-                    Ngoài ra, tích lũy đủ <b><?= (int) $pityTarget ?> lượt quay thật</b> chưa nổ <?= kp_e($pityTargetLabel) ?> sẽ kích hoạt <b>Bảo hiểm 100% trúng 1 vật phẩm <?= kp_e($pityTargetLabel) ?></b>
-                    <?php if ($softPityStart > 0 && $softPityStepBp > 0): ?>
-                        (từ lượt thứ <b><?= (int) $softPityStart ?></b> trở đi tỉ lệ tăng thêm <b>+<?= number_format($softPityStepBp / 100, 2, ',', '.') ?>% mỗi lượt</b>).
-                    <?php else: ?>
-                        .
-                    <?php endif; ?>
-                <?php endif; ?>
-            </p>
-            <ul class="mw-odds-list">
-                <li><span>Chúc bạn may mắn lần sau</span><b><?= number_format((float) $odds['miss_percent'], 2, ',', '.') ?>%</b></li>
-                <?php foreach ($rarities as $rKey => $rMeta):
-                    $cfgBp = (int) ($config[$rMeta['bp_col']] ?? 0);
-                ?>
-                <li class="mw-text-<?= kp_e($rKey) ?>">
-                    <span><?= kp_e($rMeta['label']) ?></span>
-                    <b><?= number_format($cfgBp / 100, 2, ',', '.') ?>%</b>
-                </li>
-                <?php endforeach; ?>
-            </ul>
-            <div class="mw-modal-actions">
-                <button type="button" class="mw-btn-primary" data-modal-close>Đã hiểu</button>
             </div>
         </div>
     </div>

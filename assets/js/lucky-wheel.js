@@ -38,7 +38,6 @@
     title: 'Chúc may mắn lần sau',
     rarity: 'miss',
     rarityLabel: 'Trượt',
-    percent: typeof state.missPercent === 'number' ? state.missPercent : 80,
     icon: ''
   };
 
@@ -216,16 +215,11 @@
 
   function formatSlotTooltip(s) {
     if (s.isMiss) {
-      return s.title + ' (' + formatPct(s.percent) + '%)';
+      return s.title;
     }
     var stockInfo = s.inStock === false ? ' · ĐÃ HẾT QUÀ' : (typeof s.stock === 'number' ? (' · Còn ' + s.stock) : '');
     var attrInfo = Array.isArray(s.attrLabels) && s.attrLabels.length ? (' · ' + s.attrLabels.join(', ')) : '';
-    return '[' + s.rarityLabel + '] ' + s.title + ' · Tỉ lệ: ' + formatPct(s.percent) + '%' + stockInfo + attrInfo;
-  }
-
-  function formatPct(val) {
-    if (typeof val !== 'number' || isNaN(val)) return '0';
-    return String(Math.round(val * 1000) / 1000).replace('.', ',');
+    return '[' + s.rarityLabel + '] ' + s.title + stockInfo + attrInfo;
   }
 
   function renderMatrixBoard(spec) {
@@ -460,55 +454,29 @@
   }
 
   /**
-   * Builds client-only boosted showcase weights for Demo mode (Gold & Red boosted so players
-   * enjoy previewing Jackpot animations & audio). Never affects server-side real spins.
+   * Builds client-only fun showcase weights for Demo mode purely by rarity bucket
+   * (never exposes or depends on real server-side drop rates).
    */
   function buildDemoOddsTable() {
-    var goldIndices = [];
-    var redIndices = [];
-    var rawUnits = [];
+    var tierPools = { gray: 240000, green: 200000, purple: 160000, gold: 130000, red: 90000 };
+    var grouped = { gray: [], green: [], purple: [], gold: [], red: [] };
     for (var i = 0; i < prizes.length; i++) {
       var p = prizes[i];
-      var base = typeof p.microUnits === 'number'
-        ? Math.max(0, Math.round(p.microUnits))
-        : (p.inStock === false ? 0 : Math.max(0, Math.round((p.percent || 0) * 10000)));
-      rawUnits.push(base);
-      if (base > 0) {
-        if (p.rarity === 'gold') goldIndices.push(i);
-        else if (p.rarity === 'red') redIndices.push(i);
-      }
+      if (p.inStock === false) continue;
+      if (grouped[p.rarity]) grouped[p.rarity].push(i);
     }
-
-    var demoUnits = rawUnits.slice();
-    if (goldIndices.length > 0) {
-      var goldBaseSum = 0;
-      goldIndices.forEach(function (idx) { goldBaseSum += rawUnits[idx]; });
-      var goldTarget = Math.min(180000, Math.max(100000, goldBaseSum * 6));
-      var gEach = Math.floor(goldTarget / goldIndices.length);
-      goldIndices.forEach(function (idx) { demoUnits[idx] = gEach; });
-    }
-    if (redIndices.length > 0) {
-      var redBaseSum = 0;
-      redIndices.forEach(function (idx) { redBaseSum += rawUnits[idx]; });
-      var redTarget = Math.min(120000, Math.max(60000, redBaseSum * 8));
-      var rEach = Math.floor(redTarget / redIndices.length);
-      redIndices.forEach(function (idx) { demoUnits[idx] = rEach; });
-    }
-
+    var demoUnits = [];
+    for (var j = 0; j < prizes.length; j++) demoUnits.push(0);
     var sumPrize = 0;
-    for (var j = 0; j < demoUnits.length; j++) sumPrize += demoUnits[j];
-    var realMiss = typeof state.missUnits === 'number'
-      ? Math.max(0, Math.min(1000000, Math.round(state.missUnits)))
-      : Math.max(0, Math.min(1000000, Math.round((state.missPercent || 80) * 10000)));
-    var maxWinPool = realMiss === 0 ? 1000000 : 750000;
-    if (sumPrize > maxWinPool && sumPrize > 0) {
-      var scale = maxWinPool / sumPrize;
-      sumPrize = 0;
-      for (var k = 0; k < demoUnits.length; k++) {
-        demoUnits[k] = Math.floor(demoUnits[k] * scale);
-        sumPrize += demoUnits[k];
-      }
-    }
+    Object.keys(tierPools).forEach(function (rk) {
+      var list = grouped[rk];
+      if (!list.length) return;
+      var each = Math.floor(tierPools[rk] / list.length);
+      list.forEach(function (idx) {
+        demoUnits[idx] = each;
+        sumPrize += each;
+      });
+    });
     return {
       missUnits: Math.max(0, 1000000 - sumPrize),
       prizeUnits: demoUnits
@@ -829,14 +797,10 @@
       var target = typeof data.pity_target === 'number' && data.pity_target > 0
         ? data.pity_target
         : (typeof state.pityTarget === 'number' && state.pityTarget > 0 ? state.pityTarget : 150);
-      var softStart = typeof data.soft_pity_start === 'number' ? data.soft_pity_start : (state.softPityStart || 0);
-      var softStepBp = typeof data.soft_pity_step_bp === 'number' ? data.soft_pity_step_bp : (state.softPityStepBp || 0);
       var cnt = Math.max(0, Math.min(target, Math.round(data.pity_count)));
       state.pityMode = mode;
       state.pityTarget = target;
       state.pityCount = cnt;
-      state.softPityStart = softStart;
-      state.softPityStepBp = softStepBp;
       var pityCountEl = document.getElementById('mw-pity-count');
       if (pityCountEl) pityCountEl.textContent = String(cnt);
       var pityTargetEl = document.getElementById('mw-pity-target');
@@ -846,15 +810,13 @@
         pityProg.max = target;
         pityProg.value = cnt;
       }
-      var inSoft = softStart > 0 && softStepBp > 0 && (cnt + 1) >= softStart;
       var pityBox = document.getElementById('mw-pity-box');
-      if (pityBox) pityBox.classList.toggle('is-near', cnt >= target - 10 || inSoft);
+      if (pityBox) pityBox.classList.toggle('is-near', cnt >= target - 10);
       var pityRemainEl = document.getElementById('mw-pity-remain');
       if (pityRemainEl) {
         var rem = Math.max(1, target - cnt);
         if (mode === 'red_only') {
-          var softHint = inSoft ? (' · Đang trong vùng tăng tỉ lệ Đỏ (+' + formatPct(((cnt + 1) - softStart + 1) * softStepBp / 100) + '%)!') : '';
-          pityRemainEl.textContent = 'Còn ' + rem + ' lượt quay thật nữa chắc chắn trúng vật phẩm Đỏ (trúng Vàng không reset mốc; tự đặt lại về 0 khi nổ Đỏ)' + softHint;
+          pityRemainEl.textContent = 'Còn ' + rem + ' lượt quay thật nữa chắc chắn trúng vật phẩm Đỏ (trúng Vàng không reset mốc; tự đặt lại về 0 khi nổ Đỏ).';
         } else {
           pityRemainEl.textContent = 'Còn ' + rem + ' lượt quay thật nữa chắc chắn trúng vật phẩm Vàng hoặc Đỏ (chơi thử không tính; tự đặt lại về 0 khi trúng Vàng/Đỏ).';
         }
@@ -1134,15 +1096,6 @@
   }
 
   function bindSimpleModals() {
-    var oddsBtn = document.getElementById('mw-open-odds');
-    var oddsModal = document.getElementById('mw-odds-modal');
-    if (oddsBtn && oddsModal) {
-      oddsBtn.addEventListener('click', function () {
-        audio.unlock();
-        audio.playUiTap();
-        showModal(oddsModal);
-      });
-    }
     document.querySelectorAll('[data-modal-close]').forEach(function (el) {
       el.addEventListener('click', function () {
         var m = el.closest('.mw-modal');
